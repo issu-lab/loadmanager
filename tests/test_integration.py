@@ -7,6 +7,12 @@ Run with a temp target that has pytest + pytest-homeassistant-custom-component:
 
 from __future__ import annotations
 
+import importlib.util
+import unittest
+
+if importlib.util.find_spec("pytest_homeassistant_custom_component") is None:
+    raise unittest.SkipTest("Home Assistant test runtime is not installed")
+
 import pytest
 
 pytest.importorskip("pytest_homeassistant_custom_component")
@@ -31,7 +37,7 @@ CONFIG = {
 
 
 async def test_setup_creates_native_entities(hass: HomeAssistant) -> None:
-    hass.states.async_set("sensor.house_power", "100")
+    hass.states.async_set("sensor.house_power", "100", {"unit_of_measurement": "W"})
     entry = MockConfigEntry(domain=DOMAIN, data=dict(CONFIG))
     entry.add_to_hass(hass)
 
@@ -59,7 +65,7 @@ async def test_setup_creates_native_entities(hass: HomeAssistant) -> None:
 
 
 async def test_unavailable_power_sensor_pauses_without_switching(hass: HomeAssistant) -> None:
-    hass.states.async_set("sensor.house_power", "unavailable")
+    hass.states.async_set("sensor.house_power", "unavailable", {"unit_of_measurement": "W"})
     entry = MockConfigEntry(domain=DOMAIN, data=dict(CONFIG))
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
@@ -72,7 +78,7 @@ async def test_unavailable_power_sensor_pauses_without_switching(hass: HomeAssis
 
 
 async def test_unload(hass: HomeAssistant) -> None:
-    hass.states.async_set("sensor.house_power", "100")
+    hass.states.async_set("sensor.house_power", "100", {"unit_of_measurement": "W"})
     entry = MockConfigEntry(domain=DOMAIN, data=dict(CONFIG))
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
@@ -82,7 +88,7 @@ async def test_unload(hass: HomeAssistant) -> None:
 
 
 async def test_aggressive_switch_derives_from_normal(hass: HomeAssistant) -> None:
-    hass.states.async_set("sensor.house_power", "100")
+    hass.states.async_set("sensor.house_power", "100", {"unit_of_measurement": "W"})
     entry = MockConfigEntry(domain=DOMAIN, data=dict(CONFIG))
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
@@ -110,3 +116,57 @@ async def test_aggressive_switch_derives_from_normal(hass: HomeAssistant) -> Non
     await controller.async_set_aggressive(False)
     assert controller.mode == "normal"
     assert sm.yellow_threshold == normal_y and sm.timer_yellow_seconds == normal_ty
+
+
+async def test_real_state_confirmation_controls_shed_bookkeeping(hass: HomeAssistant) -> None:
+    """Use actual HA service/state machinery, with no physical device."""
+    hass.states.async_set("sensor.house_power", "100", {"unit_of_measurement": "W"})
+    hass.states.async_set("switch.simulated", "on")
+    data = {**CONFIG, "devices": [{"name": "Simulated", "entity_id": "switch.simulated", "estimated_power": 1000}]}
+    entry = MockConfigEntry(domain=DOMAIN, data=data)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    controller = entry.runtime_data
+    calls = []
+
+    async def accept_without_feedback(call):
+        calls.append(call)
+
+    hass.services.async_register("switch", "turn_off", accept_without_feedback)
+    await controller._switch_off_step()
+    assert controller.pending_command is not None
+    assert controller.devices_switched_off == []
+    assert controller.event_log.events == []
+    await controller._switch_off_step()
+    assert len(calls) == 1
+    hass.states.async_set("switch.simulated", "off")
+    await controller.async_tick()
+    await hass.async_block_till_done()
+    assert controller.pending_command is None
+    assert controller.devices_switched_off == ["switch.simulated"]
+    assert controller.event_log.events[0].type == "DISTACCO"
+
+
+async def test_real_runtime_does_not_restore_using_zero_watts(hass: HomeAssistant) -> None:
+    hass.states.async_set("sensor.house_power", "2.9", {"unit_of_measurement": "kW"})
+    hass.states.async_set("sensor.simulated_power", "0", {"unit_of_measurement": "W"})
+    hass.states.async_set("switch.simulated", "off")
+    data = {**CONFIG, "startup_limit": 0, "devices": [{"name": "Simulated", "entity_id": "switch.simulated",
+        "power_sensor": "sensor.simulated_power", "estimated_power": 1000}]}
+    entry = MockConfigEntry(domain=DOMAIN, data=data)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    controller = entry.runtime_data
+    controller.devices_switched_off = ["switch.simulated"]
+    controller.restore_logic.ready_since["switch.simulated"] = 0
+    calls = []
+
+    async def record(call):
+        calls.append(call)
+
+    hass.services.async_register("switch", "turn_on", record)
+    await controller.async_tick()
+    assert controller.real_power == 2900
+    assert calls == []
+    assert controller.devices_switched_off == ["switch.simulated"]

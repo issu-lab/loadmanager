@@ -24,7 +24,8 @@ class LoadManagerEvent(LoadManagerEntity, EventEntity):
         super().__init__(controller, "events", "Eventi Carichi")
         self._controller = controller
         self._last_count = len(controller.event_log.events)
-        self._last_signature = None
+        latest = controller.event_log.events[0] if controller.event_log.events else None
+        self._last_signature = (latest.type, latest.device, latest.timestamp) if latest else None
         controller.add_update_listener(self._on_update)
 
     def _on_update(self) -> None:

@@ -12,6 +12,8 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry) -> dict
     return {
         "config": {k: v for k, v in controller.config.items() if k != "notification_service"},
         "zone": controller.zone,
+        "pending_command": controller.pending_command,
+        "observed_power": dict(controller.observed_power),
         "is_active": controller.is_active,
         "aggressive": controller.aggressive,
         "mode": controller.mode,

@@ -40,6 +40,7 @@ class ZoneSensor(LoadManagerEntity, SensorEntity):
     def extra_state_attributes(self) -> dict:
         sm = self._controller.state_manager
         return {
+            "pending_command": self._controller.pending_command,
             "yellow_timer": sm.yellow_timer,
             "red_timer": sm.red_timer,
             "yellow_threshold": sm.yellow_threshold,

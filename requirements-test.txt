@@ -1,0 +1,3 @@
+# Isolated HA runtime used for the current local verification.
+homeassistant==2026.2.3
+pytest-homeassistant-custom-component==0.13.316

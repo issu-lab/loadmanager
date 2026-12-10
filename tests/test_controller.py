@@ -1,0 +1,310 @@
+"""Controller regressions with in-memory HA doubles, not HA runtime validation."""
+from __future__ import annotations
+
+import asyncio
+import importlib
+from pathlib import Path
+import sys
+from types import ModuleType, SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+
+def load_controller():
+    """Import only the adapter; keep fake HA modules out of other test suites."""
+    package = "_load_manager_controller_test"
+    modules = {name: ModuleType(name) for name in (
+        "homeassistant", "homeassistant.const", "homeassistant.core",
+        "homeassistant.helpers", "homeassistant.helpers.event",
+        "homeassistant.helpers.storage", package,
+    )}
+    modules[package].__path__ = [str(Path(__file__).resolve().parents[1] /
+        "custom_components" / "load_manager_draft")]
+    const = modules["homeassistant.const"]
+    const.ATTR_ENTITY_ID = "entity_id"
+    const.STATE_UNAVAILABLE = "unavailable"
+    const.STATE_UNKNOWN = "unknown"
+    modules["homeassistant.core"].HomeAssistant = object
+    modules["homeassistant.helpers.event"].async_track_time_interval = lambda *a: lambda: None
+
+    class MemoryStore:
+        def __init__(self, *args):
+            self.data = None
+
+        async def async_save(self, data):
+            # Round-trip isolates mutations, like actual persisted JSON.
+            import json
+            self.data = json.loads(json.dumps(data))
+
+        async def async_load(self):
+            return self.data
+
+    modules["homeassistant.helpers.storage"].Store = MemoryStore
+    with patch.dict(sys.modules, modules):
+        return importlib.import_module(package + ".controller")
+
+
+adapter = load_controller()
+
+
+class ControllerTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.states = {
+            "sensor.total": SimpleNamespace(state="100", attributes={"unit_of_measurement": "W"}),
+            "sensor.heater": SimpleNamespace(state="0", attributes={"unit_of_measurement": "W"}),
+            "switch.heater": SimpleNamespace(state="on", attributes={}),
+        }
+        self.calls = []
+        self.effect = None
+
+        async def call(domain, service, data, **kwargs):
+            self.calls.append((domain, service, data))
+            if self.effect:
+                await self.effect(domain, service, data)
+
+        self.hass = SimpleNamespace(states=SimpleNamespace(get=self.states.get),
+            services=SimpleNamespace(async_call=call))
+        self.config = {"power_sensor": "sensor.total", "startup_limit": 0,
+            "devices": [{"entity_id": "switch.heater", "name": "Heater",
+                "power_sensor": "sensor.heater", "estimated_power": 1000}]}
+        self.controller = self.make()
+
+    def make(self):
+        return adapter.LoadManagerController(self.hass, "test", self.config)
+
+    def power(self, value, unit="W"):
+        self.states["sensor.total"] = SimpleNamespace(state=str(value),
+            attributes={"unit_of_measurement": unit})
+
+    def prepare_restore(self):
+        c = self.controller
+        self.states["switch.heater"].state = "off"
+        c.devices_switched_off = ["switch.heater"]
+        c.restore_logic.ready_since["switch.heater"] = 0
+        return c
+
+    async def confirm(self, domain, service, data):
+        state = data.get("hvac_mode", "off" if service == "turn_off" else "on")
+        self.states[data["entity_id"]].state = state
+
+    async def test_unit_conversion_and_signed_export(self):
+        for value, unit, expected in [(4200, "W", 4200), (4.2, "kW", 4200),
+            (.0042, "MW", 4200), (-1.5, "kW", -1500)]:
+            with self.subTest(unit=unit, value=value):
+                self.power(value, unit)
+                self.assertEqual(self.controller._read_power("sensor.total"), expected)
+
+    async def test_missing_unknown_and_invalid_units_pause(self):
+        for value, unit in [(4.2, None), (4200, "Wh"), ("nan", "W"), ("inf", "kW")]:
+            with self.subTest(value=value, unit=unit):
+                self.power(value, unit)
+                await self.controller.async_tick()
+                self.assertEqual(self.controller.zone, "unavailable")
+                self.assertFalse(self.calls)
+
+    async def test_overflow_is_invalid(self):
+        self.power("1e308", "MW")
+        self.assertIsNone(self.controller._read_power("sensor.total"))
+
+    async def test_off_sensor_zero_does_not_replace_estimate(self):
+        c = self.prepare_restore()
+        self.assertEqual(c._device_power(c.devices[0]), 1000)
+        await c._restore_step(2900)
+        self.assertFalse(self.calls)
+        self.assertNotIn("switch.heater", c.restore_logic.ready_since)
+
+    async def test_observed_power_survives_off_and_restart(self):
+        c = self.controller
+        self.states["sensor.heater"].state = "1.5"
+        self.states["sensor.heater"].attributes["unit_of_measurement"] = "kW"
+        self.assertEqual(c._device_power(c.devices[0]), 1500)
+        self.states["switch.heater"].state = "off"
+        self.states["sensor.heater"].state = "0"
+        await c._async_save_storage()
+        other = self.make()
+        other._store = c._store
+        await other._async_load_storage()
+        self.assertEqual(other._device_power(other.devices[0]), 1500)
+
+    async def test_unknown_restore_power_blocks_command(self):
+        c = self.prepare_restore()
+        c.devices[0].estimated_power = 0
+        await c._restore_step(100)
+        self.assertFalse(self.calls)
+        self.assertEqual(c.devices_switched_off, ["switch.heater"])
+
+    async def test_unavailable_or_missing_load_is_not_restored(self):
+        for state in ["unavailable", "unknown", "invalid", None]:
+            c = self.prepare_restore()
+            if state is None:
+                self.states.pop("switch.heater")
+            else:
+                self.states["switch.heater"].state = state
+            await c._restore_step(100)
+            self.assertFalse(self.calls)
+            self.assertEqual(c.devices_switched_off, ["switch.heater"])
+
+    async def test_disabled_load_stays_off(self):
+        c = self.prepare_restore()
+        c.devices[0].enabled = False
+        await c._restore_step(100)
+        self.assertFalse(self.calls)
+
+    async def test_instantaneous_consumption_also_limits_restore(self):
+        c = self.prepare_restore()
+        c.normalized_power = 2900
+        await c._restore_step(100)
+        self.assertFalse(self.calls)
+
+    async def test_no_shed_success_until_state_confirmation(self):
+        c = self.controller
+        await c._switch_off_step()
+        self.assertEqual(len(self.calls), 1)
+        self.assertFalse(c.devices_switched_off)
+        self.assertFalse(c.event_log.events)
+        self.assertIsNotNone(c.pending_command)
+        await c._switch_off_step()
+        self.assertEqual(len(self.calls), 1)
+        self.states["switch.heater"].state = "off"
+        await c._reconcile_command()
+        await c._reconcile_command()
+        self.assertEqual(c.devices_switched_off, ["switch.heater"])
+        self.assertEqual(len(c.event_log.events), 1)
+        self.assertIsNone(c.pending_command)
+
+    async def test_confirmed_shed_records_pre_shed_watts(self):
+        self.effect = self.confirm
+        self.states["sensor.heater"].state = "1500"
+        await self.controller._switch_off_step()
+        self.assertEqual(self.controller.event_log.events[0].power, 1500)
+        self.assertEqual(self.controller.event_log.events[0].type, "DISTACCO")
+
+    async def test_restore_keeps_shed_list_until_confirmed(self):
+        c = self.prepare_restore()
+        await c._restore_step(100)
+        self.assertEqual(c.devices_switched_off, ["switch.heater"])
+        self.assertFalse(c.event_log.events)
+        await c._restore_step(100)
+        self.assertEqual(len(self.calls), 1)
+        self.states["switch.heater"].state = "on"
+        await c._reconcile_command()
+        self.assertFalse(c.devices_switched_off)
+        self.assertEqual(c.event_log.events[0].type, "RIACCENSIONE")
+
+    async def test_pending_intent_persisted_before_dispatch(self):
+        async def check_intent(*args):
+            self.assertEqual(self.controller._store.data["pending_command"]["target"], "off")
+        self.effect = check_intent
+        await self.controller._switch_off_step()
+
+    async def test_ambiguous_service_error_does_not_retry(self):
+        async def fail(*args):
+            raise RuntimeError("delivery uncertain")
+        self.effect = fail
+        with self.assertLogs(adapter.__name__, level="ERROR"):
+            await self.controller._switch_off_step()
+        await self.controller._switch_off_step()
+        self.assertEqual(len(self.calls), 1)
+        self.assertIsNotNone(self.controller.pending_command)
+        self.assertFalse(self.controller.event_log.events)
+
+    async def test_pending_command_recovers_without_resending_after_restart(self):
+        c = self.controller
+        await c._switch_off_step()
+        other = self.make()
+        other._store = c._store
+        await other._async_load_storage()
+        await other._switch_off_step()
+        self.assertEqual(len(self.calls), 1)
+        self.states["switch.heater"].state = "off"
+        await other._reconcile_command()
+        self.assertEqual(other.devices_switched_off, ["switch.heater"])
+
+    async def test_yellow_and_red_break_restore_readiness(self):
+        for power in [3500, 4200]:
+            c = self.prepare_restore()
+            c.power_monitor.clear()
+            self.power(power)
+            await c.async_tick()
+            self.assertFalse(c.restore_logic.ready_since)
+            self.assertFalse(self.calls)
+
+    async def test_disable_and_restart_reset_readiness(self):
+        c = self.prepare_restore()
+        c.state_manager.yellow_timer = 95
+        await c.async_set_active(False)
+        self.assertFalse(c.restore_logic.ready_since)
+        self.assertEqual(c.state_manager.yellow_timer, 0)
+        await c.async_set_active(True)
+        c.restore_logic.ready_since["switch.heater"] = 1
+        await c._async_save_storage()
+        other = self.make()
+        other._store = c._store
+        await other._async_load_storage()
+        self.assertFalse(other.restore_logic.ready_since)
+
+    async def test_manual_restore_does_not_fabricate_event(self):
+        c = self.prepare_restore()
+        self.states["switch.heater"].state = "on"
+        await c._restore_step(100)
+        self.assertFalse(c.devices_switched_off)
+        self.assertFalse(c.event_log.events)
+        self.assertFalse(self.calls)
+
+    async def test_concurrent_ticks_dispatch_once(self):
+        self.power(4200)
+        self.controller.state_manager.timer_red_seconds = 5
+        entered, release = asyncio.Event(), asyncio.Event()
+        async def slow(*args):
+            entered.set()
+            await release.wait()
+        self.effect = slow
+        first = asyncio.create_task(self.controller.async_tick())
+        await entered.wait()
+        await self.controller.async_tick()
+        release.set()
+        await first
+        self.assertEqual(len(self.calls), 1)
+
+    async def test_climate_restores_only_confirmed_previous_mode(self):
+        self.config["devices"] = [{"entity_id": "climate.room", "name": "Room",
+            "estimated_power": {"heat": 1000, "cool": 1200}}]
+        self.states["climate.room"] = SimpleNamespace(state="cool", attributes={})
+        self.controller = c = self.make()
+        self.effect = self.confirm
+        await c._switch_off_step()
+        self.assertEqual(c.saved_climate_modes["climate.room"], "cool")
+        c.restore_logic.ready_since["climate.room"] = 0
+        c.restore_logic.rejection_history.clear()
+        await c._restore_step(100)
+        self.assertEqual(self.states["climate.room"].state, "cool")
+        self.assertFalse(c.devices_switched_off)
+
+    async def test_master_off_blocks_dispatch(self):
+        self.controller.is_active = False
+        await self.controller._switch_off_step()
+        self.assertFalse(self.calls)
+
+    async def test_stop_blocks_future_ticks(self):
+        self.power(4200)
+        await self.controller.async_stop()
+        await self.controller.async_tick()
+        self.assertFalse(self.calls)
+
+
+    async def test_master_disabled_during_intent_save_prevents_dispatch(self):
+        c = self.controller
+        original = c._store.async_save
+
+        async def disable_then_save(data):
+            c.is_active = False
+            await original(data)
+
+        c._store.async_save = disable_then_save
+        await c._switch_off_step()
+        self.assertFalse(self.calls)
+        self.assertIsNone(c.pending_command)
+
+
+if __name__ == "__main__":
+    unittest.main()

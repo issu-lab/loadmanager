@@ -13,6 +13,7 @@ Replaces every AppDaemon call from Load Manager v2.2:
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from datetime import timedelta
@@ -91,6 +92,10 @@ class LoadManagerController:
         self.devices_switched_off: list[str] = []  # entity ids
         self.saved_climate_modes: dict[str, str] = {}
         self.last_switchoff_time: float | None = None
+        self.observed_power: dict[str, float] = {}
+        self.pending_command: dict[str, Any] | None = None
+        self._tick_lock = asyncio.Lock()
+        self._stopping = False
         self.startup_counter: int = 0
         self.startup_limit: int = int(config.get("startup_limit", 4))
 
@@ -114,10 +119,12 @@ class LoadManagerController:
         await self.async_tick()
 
     async def async_stop(self) -> None:
+        self._stopping = True
         if self._unsub_time is not None:
             self._unsub_time()
             self._unsub_time = None
-        await self._async_save_storage()
+        async with self._tick_lock:
+            await self._async_save_storage()
 
     def add_update_listener(self, listener) -> None:
         self._update_listeners.append(listener)
@@ -138,6 +145,9 @@ class LoadManagerController:
         self.last_switchoff_time = data.get("last_switchoff_time")
         self.event_log.restore_from_list(data.get("events", []))
         self.restore_logic.restore_from_dict(data.get("restore", {}))
+        self.restore_logic.clear_ready_since()
+        self.observed_power = dict(data.get("observed_power", {}))
+        self.pending_command = data.get("pending_command")
 
     async def _async_save_storage(self) -> None:
         await self._store.async_save(
@@ -149,6 +159,8 @@ class LoadManagerController:
                 "last_switchoff_time": self.last_switchoff_time,
                 "events": self.event_log.as_list(),
                 "restore": self.restore_logic.as_dict(),
+                "observed_power": self.observed_power,
+                "pending_command": self.pending_command,
             }
         )
 
@@ -158,6 +170,18 @@ class LoadManagerController:
         await self.async_tick()
 
     async def async_tick(self) -> None:
+        if self._stopping or self._tick_lock.locked():
+            return
+        async with self._tick_lock:
+            await self._run_tick()
+
+    async def _run_tick(self) -> None:
+        await self._reconcile_command()
+        for device in self.devices:
+            if self._is_device_on(device) and device.power_sensor:
+                value = self._read_power(device.power_sensor)
+                if value is not None and value > 0:
+                    self.observed_power[device.entity_id] = value
         real_p = self._read_power(self.power_sensor)
 
         if real_p is None:
@@ -183,6 +207,8 @@ class LoadManagerController:
         self.average_power = avg_p
 
         if not self.is_active:
+            self.restore_logic.clear_ready_since()
+            self.state_manager.reset_for_unavailable()
             self.zone = ZONE_OFF
             self._notify_entities()
             return
@@ -196,6 +222,9 @@ class LoadManagerController:
 
         zone = self.state_manager.determine_zone(norm_p, avg_p)
         self.zone = zone
+
+        if zone in (ZONE_RED, ZONE_YELLOW):
+            self.restore_logic.clear_ready_since()
 
         if zone == ZONE_RED:
             self.state_manager.increment_red_timer()
@@ -219,6 +248,8 @@ class LoadManagerController:
     # --- switch off --------------------------------------------------------
 
     async def _switch_off_step(self) -> None:
+        if self.pending_command:
+            return
         now = time.time()
         if not can_switch_off(now, self.last_switchoff_time, self.delay_between_switchoff):
             _LOGGER.debug("Delay between switchoffs not elapsed, skipping")
@@ -229,17 +260,7 @@ class LoadManagerController:
             _LOGGER.warning("No powered-on device found to shed")
             return
 
-        ok = await self._turn_off(device)
-        if ok and device.entity_id not in self.devices_switched_off:
-            self.devices_switched_off.append(device.entity_id)
-            self.last_switchoff_time = now
-            self.restore_logic.report_switch_off(device, now)
-            power = self._device_power(device)
-            self.event_log.add(LoadManagerEvent(timestamp=now, type="DISTACCO", device=device.name, priority=device.priority, power=power))
-            await self._notify(
-                "Gestione Carichi - Distacco",
-                f"⚠️ DEVICE STACCATO\nNome: {device.name}\nPriorita': {device.priority}",
-            )
+        await self._issue_command(device, "off", self._device_power(device))
 
     # --- restore -----------------------------------------------------------
 
@@ -253,27 +274,89 @@ class LoadManagerController:
             self.devices_switched_off.pop()
             return
 
-        # already powered on manually -> drop from list, no action
+        if self.pending_command or not device.enabled:
+            self.restore_logic.clear_ready_since()
+            return
+        state = self.hass.states.get(entity_id)
+        if state is None or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
+            self.restore_logic.clear_ready_since()
+            return
+
+        # Already powered on manually: no command or fabricated restore event.
         if self._is_device_on(device):
             self.devices_switched_off.pop()
             self.restore_logic.clear_device_history(entity_id)
             return
 
-        now = time.time()
-        device_power = self._device_power(device)
-        if not self.restore_logic.is_safe_to_restore(device, current_power, device_power, now):
+        if state.state != CLIMATE_OFF:
+            self.restore_logic.clear_ready_since()
             return
 
-        ok = await self._turn_on(device)
-        if ok:
-            self.devices_switched_off.pop()
-            self.restore_logic.clear_device_history(entity_id)
-            power = self._device_power(device)
-            self.event_log.add(LoadManagerEvent(timestamp=now, type="RIACCENSIONE", device=device.name, priority=device.priority, power=power))
-            await self._notify(
-                "Gestione Carichi - Riaccensione",
-                f"✅ DEVICE RIACCESO\nNome: {device.name}\nPriorita': {device.priority}",
-            )
+        now = time.time()
+        device_power = self._device_power(device)
+        if device_power <= 0:
+            self.restore_logic.clear_ready_since()
+            return
+        # Check both present consumption and its smoothed value.
+        current_power = max(current_power, self.normalized_power or 0.0)
+        if not self.restore_logic.is_safe_to_restore(device, current_power, device_power, now):
+            return
+        await self._issue_command(device, "on", device_power)
+
+    async def _issue_command(self, device: Device, target: str, power: float) -> None:
+        """Persist intent before dispatch; unresolved commands block further actions.
+
+        Service completion is not state confirmation. Never automatically retry
+        an ambiguous command, including after a Home Assistant restart.
+        """
+        if self.pending_command or not self.is_active or self._stopping:
+            return
+        expected = target
+        if device.entity_type == "climate":
+            state = self.hass.states.get(device.entity_id)
+            if target == "off" and state is not None:
+                self.saved_climate_modes[device.entity_id] = state.state
+            expected = CLIMATE_OFF if target == "off" else self.saved_climate_modes.get(device.entity_id, DEFAULT_CLIMATE_MODE)
+        self.pending_command = {
+            "entity_id": device.entity_id, "target": target,
+            "expected_state": expected, "power": power, "requested_at": time.time(),
+        }
+        await self._async_save_storage()
+        if not self.is_active or self._stopping:
+            self.pending_command = None
+            await self._async_save_storage()
+            return
+        if target == "off":
+            await self._turn_off(device)
+        else:
+            await self._turn_on(device)
+        await self._reconcile_command()
+
+    async def _reconcile_command(self) -> None:
+        pending = self.pending_command
+        if not pending:
+            return
+        device = self._device_by_entity_id(pending["entity_id"])
+        state = self.hass.states.get(pending["entity_id"])
+        if device is None or state is None or state.state != pending["expected_state"]:
+            return
+        now = time.time()
+        if pending["target"] == "off":
+            if device.entity_id not in self.devices_switched_off:
+                self.devices_switched_off.append(device.entity_id)
+            self.last_switchoff_time = now
+            self.restore_logic.report_switch_off(device, now)
+            event_type = "DISTACCO"
+        else:
+            if device.entity_id in self.devices_switched_off:
+                self.devices_switched_off.remove(device.entity_id)
+            self.restore_logic.clear_device_history(device.entity_id)
+            event_type = "RIACCENSIONE"
+        self.event_log.add(LoadManagerEvent(timestamp=now, type=event_type,
+            device=device.name, priority=device.priority, power=pending["power"]))
+        self.pending_command = None
+        await self._async_save_storage()
+        await self._notify("Gestione Carichi", f"{event_type}: {device.name} (stato entità confermato)")
 
     # --- device control ----------------------------------------------------
 
@@ -286,10 +369,6 @@ class LoadManagerController:
         return state.state == "on"
 
     def _device_power(self, device: Device) -> float:
-        if device.power_sensor:
-            value = parse_power(self._raw_state(device.power_sensor))
-            if value is not None:
-                return value
         mode = None
         if device.entity_type == "climate":
             state = self.hass.states.get(device.entity_id)
@@ -297,7 +376,14 @@ class LoadManagerController:
                 device.entity_id,
                 state.state if state is not None else DEFAULT_CLIMATE_MODE,
             )
-        return device.estimated_power_for_mode(mode)
+        estimate = max(0.0, device.estimated_power_for_mode(mode))
+        observed = parse_power(self.observed_power.get(device.entity_id)) or 0.0
+        if device.power_sensor and self._is_device_on(device):
+            value = self._read_power(device.power_sensor)
+            if value is not None and value > 0:
+                observed = value
+                self.observed_power[device.entity_id] = value
+        return max(estimate, observed)
 
     async def _turn_off(self, device: Device) -> bool:
         try:
@@ -355,7 +441,16 @@ class LoadManagerController:
     # --- helpers -----------------------------------------------------------
 
     def _read_power(self, entity_id: str) -> float | None:
-        return parse_power(self._raw_state(entity_id))
+        state = self.hass.states.get(entity_id)
+        if state is None:
+            return None
+        value = parse_power(state.state)
+        multiplier = {"W": 1, "kW": 1000, "MW": 1000000}.get(
+            state.attributes.get("unit_of_measurement")
+        )
+        if value is None or multiplier is None:
+            return None
+        return parse_power(value * multiplier)
 
     def _raw_state(self, entity_id: str) -> Any:
         state = self.hass.states.get(entity_id)
@@ -372,6 +467,11 @@ class LoadManagerController:
     # --- user actions ------------------------------------------------------
 
     async def async_set_active(self, active: bool) -> None:
+        if self.is_active != active:
+            self.state_manager.reset_for_unavailable()
+            self.restore_logic.clear_ready_since()
+            self.power_monitor.clear()
+            self.startup_counter = 0
         self.is_active = active
         self._notify_entities()
         await self._async_save_storage()

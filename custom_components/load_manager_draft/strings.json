@@ -27,7 +27,13 @@
           "priority": "Priorità (più alto = staccato prima)",
           "power_sensor": "Sensore potenza del carico (opzionale)",
           "estimated_power": "Potenza stimata in W (se manca sensore)",
-          "enabled": "Abilitato"
+          "enabled": "Abilitato",
+          "power_heat": "Estimated power — heat (W, climate only)",
+          "power_cool": "Estimated power — cool (W, climate only)",
+          "power_dry": "Estimated power — dry (W, climate only)",
+          "power_fan_only": "Estimated power — fan_only (W, climate only)",
+          "power_auto": "Estimated power — auto (W, climate only)",
+          "power_heat_cool": "Estimated power — heat_cool (W, climate only)"
         }
       },
       "add_another": {
@@ -36,15 +42,90 @@
           "add_another": "Aggiungere un altro carico?"
         }
       }
+    },
+    "error": {
+      "invalid_power_sensor": "Choose a power sensor with a W, kW or MW unit.",
+      "invalid_settings": "Contracted power must be positive and the red factor greater than the yellow factor.",
+      "duplicate_device": "This entity is already configured."
+    },
+    "abort": {
+      "already_configured": "Only one instance is supported."
     }
   },
   "options": {
     "step": {
       "init": {
         "title": "Load Manager settings",
+        "menu_options": {
+          "advanced": "Advanced settings",
+          "devices": "Managed loads"
+        }
+      },
+      "advanced": {
+        "title": "Load Manager settings",
         "description": "Advanced parameters (normal mode; aggressive mode is derived automatically).",
-        "data": {}
+        "data": {
+          "power_sensor": "Power sensor",
+          "contracted_power": "Contracted power",
+          "timer_red_seconds": "Timer red seconds",
+          "timer_yellow_seconds": "Timer yellow seconds",
+          "delay_between_switchoff": "Delay between switchoff",
+          "delay_restore_minutes": "Delay restore minutes",
+          "exponential_pause_base": "Exponential pause base",
+          "loop_interval_seconds": "Loop interval seconds",
+          "notification_service": "Notification service",
+          "yellow_factor": "Yellow factor",
+          "red_factor": "Red factor",
+          "hysteresis": "Hysteresis"
+        }
+      },
+      "devices": {
+        "title": "Managed loads",
+        "menu_options": {
+          "add_device": "Add load",
+          "choose_device": "Edit load",
+          "remove_device": "Remove load"
+        }
+      },
+      "choose_device": {
+        "title": "Choose a load to edit",
+        "data": {
+          "entity_id": "Load"
+        }
+      },
+      "remove_device": {
+        "title": "Remove a load",
+        "description": "The selected load will no longer be managed.",
+        "data": {
+          "entity_id": "Load"
+        }
+      },
+      "edit_device": {
+        "title": "Load settings",
+        "data": {
+          "name": "Nome",
+          "entity_id": "Entità (switch / climate / input_boolean)",
+          "priority": "Priorità (più alto = staccato prima)",
+          "power_sensor": "Sensore potenza del carico (opzionale)",
+          "estimated_power": "Potenza stimata in W (se manca sensore)",
+          "enabled": "Abilitato",
+          "power_heat": "Estimated power — heat (W, climate only)",
+          "power_cool": "Estimated power — cool (W, climate only)",
+          "power_dry": "Estimated power — dry (W, climate only)",
+          "power_fan_only": "Estimated power — fan_only (W, climate only)",
+          "power_auto": "Estimated power — auto (W, climate only)",
+          "power_heat_cool": "Estimated power — heat_cool (W, climate only)"
+        }
       }
+    },
+    "error": {
+      "invalid_power_sensor": "Choose a power sensor with a W, kW or MW unit.",
+      "invalid_settings": "Contracted power must be positive and the red factor greater than the yellow factor.",
+      "duplicate_device": "This entity is already configured."
+    },
+    "abort": {
+      "loads_busy": "Wait until all shed loads are restored and any pending command is confirmed before editing loads.",
+      "last_device": "At least one managed load is required."
     }
   }
 }

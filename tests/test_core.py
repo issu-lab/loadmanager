@@ -271,3 +271,17 @@ class TestAggressiveMode(unittest.TestCase):
             self.assertAlmostEqual(sm.yellow_threshold, ny); self.assertAlmostEqual(sm.red_threshold, nr)
             sm.set_aggressive(True)
             self.assertAlmostEqual(sm.yellow_threshold, ay); self.assertAlmostEqual(sm.red_threshold, ar)
+
+
+class TestAggressiveCustomSettings(unittest.TestCase):
+    def test_stricter_normal_thresholds_are_never_raised(self):
+        sm = core.StateManager(yellow_factor=1.01, red_factor=1.02)
+        before = (sm.yellow_threshold, sm.red_threshold)
+        sm.set_aggressive(True)
+        self.assertEqual((sm.yellow_threshold, sm.red_threshold), before)
+
+    def test_short_normal_timers_are_never_lengthened(self):
+        sm = core.StateManager(timer_yellow_seconds=2, timer_red_seconds=1, loop_interval=5)
+        sm.set_aggressive(True)
+        self.assertEqual(sm.timer_yellow_seconds, 2)
+        self.assertEqual(sm.timer_red_seconds, 1)

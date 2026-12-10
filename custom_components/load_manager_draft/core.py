@@ -168,11 +168,11 @@ class StateManager:
 
     def _apply_thresholds(self) -> None:
         if self.aggressive:
-            self.yellow_threshold = self.contracted_power * AGGRESSIVE_YELLOW_FACTOR
-            self.red_threshold = self.contracted_power * AGGRESSIVE_RED_FACTOR
+            self.yellow_threshold = self.contracted_power * min(self.base_yellow_factor, AGGRESSIVE_YELLOW_FACTOR)
+            self.red_threshold = self.contracted_power * min(self.base_red_factor, AGGRESSIVE_RED_FACTOR)
             floor = max(1, self.loop_interval)
-            self.timer_yellow_seconds = max(floor, round(self.base_timer_yellow_seconds / AGGRESSIVE_TIMING_DIVISOR))
-            self.timer_red_seconds = max(floor, round(self.base_timer_red_seconds / AGGRESSIVE_TIMING_DIVISOR))
+            self.timer_yellow_seconds = min(self.base_timer_yellow_seconds, max(floor, round(self.base_timer_yellow_seconds / AGGRESSIVE_TIMING_DIVISOR)))
+            self.timer_red_seconds = min(self.base_timer_red_seconds, max(floor, round(self.base_timer_red_seconds / AGGRESSIVE_TIMING_DIVISOR)))
         else:
             self.yellow_threshold = self.contracted_power * self.base_yellow_factor
             self.red_threshold = self.contracted_power * self.base_red_factor

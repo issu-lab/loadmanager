@@ -46,8 +46,8 @@ sufficient power is available again. It is a native custom integration
 | **Setup difficulty** | 🟢 Beginner (minimal setup) + 🔴 advanced options |
 | **Documentation** | 🟡 This file |
 | **Current version** | `0.0.0-draft` |
-| **Minimum Home Assistant** | tested on Home Assistant 2026.2.3 (see Development) |
-| **Local tests** | 32 pure-core tests pass at this checkpoint; 4 runtime tests recorded previously, not rerun here |
+| **Minimum Home Assistant** | runtime-tested on Home Assistant 2026.2.3; minimum supported version not established |
+| **Local tests** | 71 tests pass: 34 core, 23 adapter-double and 14 isolated Home Assistant runtime tests |
 | **AppDaemon** | ❌ not required |
 | **MQTT** | ❌ not required |
 | **External requirements** | `requirements: []` |
@@ -106,7 +106,7 @@ monitoring but are normalized to zero for load-control decisions.
 - 📱 Optional **notification** on shed / restore.
 - 📣 **Native event** entity + `hass` events instead of MQTT event history.
 - 🛡️ **Fail-safe:** invalid power reading → pause without switching.
-- 🩺 **Diagnostics.**
+- 🩺 **Diagnostics, including pending commands.**
 - 🧩 **Minimal setup** + **advanced settings menu** afterwards.
 
 ---
@@ -146,16 +146,22 @@ No AppDaemon, no MQTT broker, no extra Python packages, no YAML required.
    - **priority** (higher number = shed first; ties broken deterministically);
    - **power sensor** (optional, real per-load wattage);
    - **estimated power** (optional fallback in W when no per-load sensor; for
-     `climate`, optional per-mode values `heat` / `cool` / `dry` / … with `heat`
-     fallback; `0` = does not count);
+     `climate`, optional per-mode values `heat` / `cool` / `dry` / `fan_only` /
+     `auto` / `heat_cool`, with `heat` fallback. Without a positive estimate or
+     observation, automatic restoration is blocked);
    - **enabled** (a disabled load is never shed).
 
 **No advanced parameter is requested initially.** Soglie, isteresi, timer,
 ritardi, `notification_service`, ecc. stay default and are changed later.
 
-**Settings menu (`options_flow`) + `reconfigure`, after setup:** all advanced
-parameters (see Default Settings). **Aggressive mode adds no field** — it is a
-switch. **No second instance.**
+**Settings menu (`options_flow`), after setup:** advanced parameters plus a
+managed-load menu to add, edit and remove individual loads, including HVAC
+mode estimates. At least one load must remain; duplicate entities are rejected.
+Load-list changes are blocked while a load is shed or a command awaits feedback.
+Global-setting edits preserve the load list and other existing options.
+`reconfigure` changes name, total power sensor and contracted power, including
+previous options overrides. **Aggressive mode adds no field** — it is a switch.
+**No second instance.**
 
 ---
 
@@ -201,7 +207,9 @@ extra configuration. Effective **only while the automation master switch is on**
 
 **Aggressive mode (Variant T+S), derived from your NORMAL values:**
 
-- **Soglie:** `yellow_factor` `1.10→1.05`, `red_factor` `1.33→1.15`.
+- **Soglie:** default `yellow_factor` `1.10→1.05`, `red_factor` `1.33→1.15`.
+  Custom normal factors lower than these caps stay unchanged; aggressive mode
+  never raises a threshold.
 - **Intervention timing ÷3 with safety floor** (`clamp(normal/3, FLOOR, normal)`):
   `timer_yellow_seconds` ÷3, `timer_red_seconds` ÷3, min **1 cycle**, never `0`,
   never above normal.
@@ -226,7 +234,25 @@ peaks** and is **not certified protection**.
   system pauses safely. Physical protection (breaker) remains the last defence.
 - A load already powered on manually is removed from the shed list without action.
 - Shed-then-restore is **LIFO**; restore requires exponential pause + available
-  power ≥ load power + final delay.
+  power ≥ expected load power + final delay. Present power is the maximum of
+  instantaneous consumption and moving average. Expected load power is the
+  maximum of configured estimate and the latest positive reading while on,
+  persisted across restarts. Zero consumption while off is never an estimate.
+  Unknown/unavailable or disabled loads are not automatically restored.
+- Total and individual power sensors must expose W, kW or MW; readings are
+  converted to watts. Missing or unsupported units make a reading invalid.
+- Yellow/red zones, invalid total power, master-switch changes and restart
+  interrupt restoration readiness; a new continuous safe interval is required.
+- A service call is a request, not success. Its target and intent are persisted
+  before dispatch. Shed/restored accounting, events and notifications occur
+  only once the entity reports the expected switch state or exact HVAC mode.
+  This is **entity-state confirmation, not independent physical proof**.
+- While a command remains unconfirmed, all further switching is blocked, even
+  after restart. Service errors are treated as ambiguous; there is no automatic
+  resend. Inspect `pending_command` on the zone sensor or diagnostics, verify
+  the device and resolve the expected state manually. Disabling the master
+  prevents further commands but does not discard an unresolved intent.
+- Concurrent scheduled cycles cannot dispatch duplicate commands.
 - Restoration timing is **not** shortened in aggressive mode.
 - **Not certified electrical protection.**
 
@@ -262,7 +288,8 @@ One device per instance. Native platforms:
 
 `diagnostics.py` exposes: configured `power_sensor`, `contracted_power`, timers,
 factors, `hysteresis`, `loop_interval`, `delay_*`, `exponential_pause_base`,
-current `zone`, `mode`, `is_active`, `aggressive`, `real_power`,
+current `zone`, `mode`, `is_active`, `aggressive`, `pending_command`,
+last observed per-load power, `real_power`,
 `average_power`, `devices_switched_off`, managed `devices` (name, entity,
 type, priority, power sensor, estimated power, enabled), `restore` backoff
 state, `saved_climate_modes`, event history. Secrets (e.g. notification target)
@@ -290,16 +317,17 @@ state. Nothing about an existing AppDaemon setup is required at runtime.
 
 ## Development
 
-Pure-core unit tests (no Home Assistant needed):
+Core and controller-double tests (no Home Assistant needed; runtime modules are skipped):
 
 ```shell
 python3 -m unittest discover -s tests -v
 ```
 
-Runtime tests (`pytest-homeassistant-custom-component`, temp target):
+Runtime tests (isolated environment, dependencies pinned in `requirements-test.txt`):
 
 ```shell
-python3 -m pytest tests -o asyncio_mode=auto
+python3 -m pip install -r requirements-test.txt
+python3 -m pytest tests -o asyncio_mode=auto -p no:cacheprovider --timeout=30
 ```
 
 Syntax / JSON:
@@ -312,10 +340,15 @@ python3 -m json.tool custom_components/<domain>/manifest.json
 `hassfest`, `ruff`, HACS validation and a `docs/ARCHITECTURE.md` are **not yet**
 included (draft).
 
-**Verification status:** logic is a faithful port of the source load-manager
-v2.2 plus a fail-safe `unavailable` patch; pure logic is **differentially
-tested** against the original; runtime smoke-tested on Home Assistant 2026.2.3.
-Not production-validated.
+**Verification status:** 34 pure-core tests and 23 controller tests with in-memory
+HA doubles pass without Home Assistant. The complete pytest suite passes all
+71 tests plus 8 subtests on Home Assistant 2026.2.3, using only simulated states,
+services and storage. The 14 HA-runtime tests cover native entities, lifecycle,
+configuration/options/reconfigure, feedback and restoration power checks.
+Python syntax and JSON are checked. The core originated from AppDaemon v2.2;
+restoration and command handling now intentionally add safeguards. A reproducible
+differential comparison against AppDaemon is not included. No live installation,
+physical validation or compatibility claim for newer HA versions is implied.
 
 ---
 
@@ -323,11 +356,15 @@ Not production-validated.
 
 - **Draft:** final name/domain, `hassfest`, `ruff`, translations (`it`),
   `repairs`, brand assets, HACS packaging are pending.
-- Device-list entry uses initial-flow steps (not a single dynamic screen, not
-  `config_subentries`, yet); no per-device options editor yet.
-- Aggressive-parameter validation (`aggressive < normal`, `>0`, floors) is
-  enforced in code; not all paths are surfaced as form errors.
-- `notify` uses `notify` entity services; no `it`/multi-language notifications.
+- Device-list entry and editing use sequential forms, not `config_subentries`.
+- Aggressive settings never exceed normal thresholds/timing; if normal values
+  are already stricter, switching modes may leave some values unchanged.
+- Notification target compatibility still requires dedicated validation; no
+  `it`/multi-language notifications.
+- Pending-command recovery has no dedicated UI action or automatic timeout;
+  unresolved intents block switching until the expected state is observed.
+- A single recent observation/estimate is not a guaranteed maximum or starting
+  surge for a physical appliance; configure conservative estimates before use.
 - Red zone uses instantaneous normalized power; transient real spikes can shed.
 - Not certified protection; test on a separate instance with non-critical loads.
 - Single instance per Home Assistant.
