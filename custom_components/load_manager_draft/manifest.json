@@ -1,0 +1,13 @@
+{
+  "domain": "load_manager_draft",
+  "name": "Load Manager (draft name)",
+  "codeowners": [],
+  "config_flow": true,
+  "dependencies": [],
+  "integration_type": "device",
+  "iot_class": "calculated",
+  "requirements": [],
+  "documentation": "https://github.com/issu-lab/load-manager",
+  "issue_tracker": "https://github.com/issu-lab/load-manager/issues",
+  "version": "0.0.0-draft"
+}

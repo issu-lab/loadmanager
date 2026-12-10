@@ -1,0 +1,35 @@
+"""Diagnostics."""
+
+from __future__ import annotations
+
+from homeassistant.core import HomeAssistant
+
+from .controller import LoadManagerController
+
+
+async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry) -> dict:
+    controller: LoadManagerController = entry.runtime_data
+    return {
+        "config": {k: v for k, v in controller.config.items() if k != "notification_service"},
+        "zone": controller.zone,
+        "is_active": controller.is_active,
+        "aggressive": controller.aggressive,
+        "mode": controller.mode,
+        "saved_climate_modes": dict(controller.saved_climate_modes),
+        "real_power": controller.real_power,
+        "average_power": controller.average_power,
+        "devices_switched_off": controller.devices_switched_off,
+        "devices": [
+            {
+                "name": d.name,
+                "entity_id": d.entity_id,
+                "entity_type": d.entity_type,
+                "priority": d.priority,
+                "power_sensor": d.power_sensor,
+                "estimated_power": d.estimated_power,
+            }
+            for d in controller.devices
+        ],
+        "restore": controller.restore_logic.as_dict(),
+        "events": controller.event_log.as_list(),
+    }

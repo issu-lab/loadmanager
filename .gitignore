@@ -1,0 +1,23 @@
+# Python environments and generated caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+.venv/
+venv/
+.DS_Store
+
+# Local configuration, credentials and runtime data
+.env
+.env.*
+!.env.example
+secrets.yaml
+secrets.yml
+*.pem
+*.key
+*.log
+*.sqlite
+*.sqlite3
+*.db
+state_*.json

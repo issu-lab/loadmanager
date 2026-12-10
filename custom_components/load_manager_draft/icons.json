@@ -1,0 +1,12 @@
+{
+  "entity": {
+    "switch": {
+      "automation": { "default": "mdi:power-settings" }
+    },
+    "sensor": {
+      "zone": { "default": "mdi:traffic-light" },
+      "last_event": { "default": "mdi:history" },
+      "shed_devices": { "default": "mdi:power-plug-off" }
+    }
+  }
+}

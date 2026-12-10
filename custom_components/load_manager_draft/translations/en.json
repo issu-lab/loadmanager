@@ -1,0 +1,50 @@
+{
+  "title": "Load Manager (draft name)",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Load Manager",
+        "description": "Native Home Assistant load management. No AppDaemon, no MQTT. Only essentials here; adjust the rest in Settings.",
+        "data": {
+          "name": "Name",
+          "power_sensor": "Total power sensor (W)",
+          "contracted_power": "Contracted power (W)"
+        }
+      },
+      "reconfigure": {
+        "title": "Reconfigure Load Manager",
+        "data": {
+          "name": "Name",
+          "power_sensor": "Total power sensor (W)",
+          "contracted_power": "Contracted power (W)"
+        }
+      },
+      "device": {
+        "title": "Aggiungi carico",
+        "data": {
+          "name": "Nome",
+          "entity_id": "Entità (switch / climate / input_boolean)",
+          "priority": "Priorità (più alto = staccato prima)",
+          "power_sensor": "Sensore potenza del carico (opzionale)",
+          "estimated_power": "Potenza stimata in W (se manca sensore)",
+          "enabled": "Abilitato"
+        }
+      },
+      "add_another": {
+        "title": "Altro carico?",
+        "data": {
+          "add_another": "Aggiungere un altro carico?"
+        }
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Load Manager settings",
+        "description": "Advanced parameters (normal mode; aggressive mode is derived automatically).",
+        "data": {}
+      }
+    }
+  }
+}
