@@ -1,15 +1,15 @@
 {
+  "domain": "loadpilot",
+  "name": "loadPilot",
   "codeowners": [
     "@issu-lab"
   ],
   "config_flow": true,
   "dependencies": [],
   "documentation": "https://github.com/issu-lab/loadpilot",
-  "domain": "loadpilot",
   "integration_type": "device",
   "iot_class": "calculated",
   "issue_tracker": "https://github.com/issu-lab/loadpilot/issues",
-  "name": "loadPilot",
   "requirements": [],
   "version": "0.1.0b1"
 }

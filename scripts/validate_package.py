@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def validate() -> None:
     component = ROOT / "custom_components" / "loadpilot"
     manifest = json.loads((component / "manifest.json").read_text())
+    assert list(manifest) == ["domain", "name", *sorted(set(manifest) - {"domain", "name"})]
     assert manifest["domain"] == "loadpilot" and manifest["name"] == "loadPilot"
     assert manifest["version"] == (ROOT / "VERSION").read_text().strip() == "0.1.0b1"
     assert manifest["documentation"] == "https://github.com/issu-lab/loadpilot"
