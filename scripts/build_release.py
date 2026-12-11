@@ -4,7 +4,7 @@ import argparse
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-COMPONENT = ROOT / "custom_components" / "loadpilot"
+COMPONENT = ROOT / "custom_components" / "loadmanager"
 
 
 def build(output: Path) -> None:

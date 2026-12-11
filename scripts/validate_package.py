@@ -12,12 +12,12 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def validate() -> None:
-    component = ROOT / "custom_components" / "loadpilot"
+    component = ROOT / "custom_components" / "loadmanager"
     manifest = json.loads((component / "manifest.json").read_text())
     assert list(manifest) == ["domain", "name", *sorted(set(manifest) - {"domain", "name"})]
-    assert manifest["domain"] == "loadpilot" and manifest["name"] == "loadPilot"
-    assert manifest["version"] == (ROOT / "VERSION").read_text().strip() == "0.1.0b1"
-    assert manifest["documentation"] == "https://github.com/issu-lab/loadpilot"
+    assert manifest["domain"] == "loadmanager" and manifest["name"] == "loadManager"
+    assert manifest["version"] == (ROOT / "VERSION").read_text().strip() == "0.1.0b2"
+    assert manifest["documentation"] == "https://github.com/issu-lab/loadmanager"
     assert manifest["codeowners"] == ["@issu-lab"]
     assert manifest["requirements"] == [] and manifest["config_flow"]
     assert "MIT License" in (ROOT / "LICENSE").read_text()
@@ -26,18 +26,24 @@ def validate() -> None:
     for path in component.rglob("*.json"):
         json.loads(path.read_text())
     assert (component / "strings.json").read_bytes() == (component / "translations/en.json").read_bytes()
-    for name, size in {"loadpilot-banner-light.png": (5120, 1280),
-                       "loadpilot-banner-dark.png": (5120, 1280),
-                       "loadpilot-social-preview.png": (1280, 640)}.items():
+    for name, size in {"loadmanager-banner-light.png": (5120, 1280),
+                       "loadmanager-banner-dark.png": (5120, 1280),
+                       "loadmanager-social-preview.png": (1280, 640)}.items():
         data = (ROOT / "assets" / name).read_bytes()
         assert data[:8] == b"\x89PNG\r\n\x1a\n"
         assert struct.unpack(">II", data[16:24]) == size
     text = (ROOT / "README.md").read_text()
-    base = "https://raw.githubusercontent.com/issu-lab/loadpilot/main/assets/"
+    base = "https://raw.githubusercontent.com/issu-lab/loadmanager/main/assets/"
     assert text.startswith("<picture>") and not re.search(r"^# ", re.sub(r"```.*?```", "", text, flags=re.S), re.M)
     assert '(prefers-color-scheme: dark)' in text and '(prefers-color-scheme: light)' in text
     assert base + "issu-open-homelab-badge.png" in text
     assert "![HACS]" not in text and "[![Marketplace]" in text
+    assert "https://my.home-assistant.io/badges/marketplace_repository.svg" in text
+    assert "owner=issu-lab&repository=loadmanager&category=integration" in text
+    for name, size in {"icon.png": (256, 256), "icon@2x.png": (512, 512)}.items():
+        data = (component / "brand" / name).read_bytes()
+        assert data[:8] == b"\x89PNG\r\n\x1a\n"
+        assert struct.unpack(">II", data[16:24]) == size
 
     class Images(HTMLParser):
         def handle_starttag(self, tag, attrs):

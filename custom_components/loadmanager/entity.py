@@ -19,8 +19,8 @@ class LoadManagerEntity(Entity):
         self._attr_name = name
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, controller.entry_id)},
-            name="loadPilot",  # application identity
-            model="loadPilot",
+            name="loadManager",  # application identity
+            model="loadManager",
         )
 
     async def async_added_to_hass(self) -> None:

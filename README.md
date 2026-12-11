@@ -1,13 +1,13 @@
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/issu-lab/loadpilot/main/assets/loadpilot-banner-dark.png">
-  <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/issu-lab/loadpilot/main/assets/loadpilot-banner-light.png">
-  <img src="https://raw.githubusercontent.com/issu-lab/loadpilot/main/assets/loadpilot-banner-light.png" alt="loadPilot — Native Home Assistant load control" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/issu-lab/loadmanager/main/assets/loadmanager-banner-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/issu-lab/loadmanager/main/assets/loadmanager-banner-light.png">
+  <img src="https://raw.githubusercontent.com/issu-lab/loadmanager/main/assets/loadmanager-banner-light.png" alt="loadManager — Native Home Assistant load control" width="100%">
 </picture>
 
 <div align="center">
 
 [![Status](https://img.shields.io/badge/status-experimental-F800FF?style=flat-square)](#project-status)
-[![Beta](https://img.shields.io/github/v/release/issu-lab/loadpilot?include_prereleases&style=flat-square&label=beta)](https://github.com/issu-lab/loadpilot/releases)
+[![Beta](https://img.shields.io/github/v/release/issu-lab/loadmanager?include_prereleases&style=flat-square&label=beta)](https://github.com/issu-lab/loadmanager/releases)
 [![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2026.2.3%2B-41BDF5?style=flat-square&logo=homeassistant&logoColor=white)](https://www.home-assistant.io/)
 [![Marketplace](https://img.shields.io/badge/Home%20Assistant-Marketplace-41BDF5?style=flat-square&logo=homeassistant&logoColor=white)](#installation-with-marketplace)
 [![License](https://img.shields.io/badge/license-MIT-F800FF?style=flat-square)](LICENSE)
@@ -16,7 +16,7 @@
 
 </div>
 
-loadPilot monitors household power, disconnects configured non-essential loads
+loadManager monitors household power, disconnects configured non-essential loads
 by priority during sustained overload and restores them when sufficient power
 is available. It runs inside Home Assistant, without AppDaemon, MQTT or external
 runtime packages. Configuration and diagnostics use native Home Assistant flows
@@ -31,7 +31,7 @@ and entities.
 | Recommended for production | No |
 | Setup difficulty | 🟡 Intermediate; requires conservative device estimates and supervised testing |
 | Documentation | README and configuration reference |
-| Current version | `0.1.0b1` / GitHub tag `v0.1.0b1` |
+| Next beta | `0.1.0b2` — prepared locally; publication pending |
 | Home Assistant | Minimum packaged version `2026.2.3`; automated runtime tests on that version |
 | Instances | One per Home Assistant |
 
@@ -40,12 +40,12 @@ and entities.
 > use it in production unless you understand the risks and can validate it
 > independently. It can switch real loads and is not certified electrical
 > protection. The master starts **off** on a new installation. Never manage the
-> same loads with both loadPilot and the AppDaemon Load Manager.
+> same loads with both loadManager and the AppDaemon Load Manager.
 
 ## Why It Exists
 
 Short consumption spikes and sustained overload need different responses.
-loadPilot combines instantaneous power, a four-sample moving average, persistence
+loadManager combines instantaneous power, a four-sample moving average, persistence
 timers and hysteresis to manage configured non-essential loads. It is the native
 successor project to the separate [AppDaemon Load Manager](https://github.com/issu-lab/load-manager),
 with independent configuration and stored state.
@@ -80,26 +80,51 @@ blocks further commands until feedback or explicit, supervised recovery.
 
 ## Installation with Marketplace
 
+<!-- ha-marketplace:exclude-start -->
+
+[![Open loadManager in your Home Assistant Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=issu-lab&repository=loadmanager&category=integration)
+
+<!-- ha-marketplace:exclude-end -->
+
+> The renamed repository and `v0.1.0b2` are prepared locally and have not yet
+> been published. The button and download instructions below target that publication.
+
 This beta is distributed as a **custom repository**, not a default-catalog listing.
 
 1. Open Home Assistant Marketplace, then **Custom repositories**.
-2. Add `https://github.com/issu-lab/loadpilot` with category **Integration**.
+2. Add `https://github.com/issu-lab/loadmanager` with category **Integration**.
 3. Enable beta/pre-release versions in the repository download dialog if needed
-   and select **`v0.1.0b1`**, rather than an unspecified development branch.
+   and select **`v0.1.0b2`**, rather than an unspecified development branch.
 4. Download the integration and restart Home Assistant.
-5. Open **Settings → Devices & services → Add integration → loadPilot**.
+5. Open **Settings → Devices & services → Add integration → loadManager**.
 
 Menu labels may vary with the installed Marketplace version. In installations
 where the community store still has its former label, use its Custom repositories
 menu; the repository URL and integration category are the same.
 
+The integration includes the original two-arc iSSU application icon in
+`brand/icon.png` (256 px) and `brand/icon@2x.png` (512 px), unchanged from
+Energy Report. Home Assistant 2026.3 or newer loads these local brand images;
+the 2026.2.3 runtime used by the automated tests does not verify their display.
+
 ### Manual installation
 
-Download `loadpilot.zip` from the [beta release](https://github.com/issu-lab/loadpilot/releases/tag/v0.1.0b1).
-Create `custom_components/loadpilot/` in your Home Assistant configuration and
+Download `loadmanager.zip` from the [beta release](https://github.com/issu-lab/loadmanager/releases/tag/v0.1.0b2).
+Create `custom_components/loadmanager/` in your Home Assistant configuration and
 extract the ZIP contents into that directory. Restart Home Assistant and add
-loadPilot from Devices & services. Do not extract into a second nested
-`loadpilot/loadpilot/` directory.
+loadManager from Devices & services. Do not extract into a second nested
+`loadmanager/loadmanager/` directory.
+
+### Previous beta installations
+
+The integration domain is now `loadmanager`. The previous `loadpilot` beta is
+not migrated automatically. If it was installed, disable its master and remove
+its config entry before installing loadManager; back up the configuration and
+reconfigure the loads under the new integration. Never run both integrations
+against the same loads.
+
+The legacy AppDaemon/MQTT repository remains available until the native
+integration passes supervised real-device acceptance.
 
 ## Configuration and First Use
 
@@ -135,7 +160,7 @@ python3 scripts/validate_package.py
 
 GitHub validation runs local package/unit checks, the isolated runtime suite,
 Hassfest and Marketplace validation. A deterministic release ZIP contains only
-files from `custom_components/loadpilot/`.
+files from `custom_components/loadmanager/`.
 
 ## Known Limitations and Safety
 
@@ -153,7 +178,7 @@ files from `custom_components/loadpilot/`.
 ## Remaining Work
 
 - After successful real-device acceptance of the native integration (chosen name:
-  **LoadManager**), mark the previous AppDaemon/MQTT repository
+  **loadManager**), mark the previous AppDaemon/MQTT repository
   [issu-lab/load-manager](https://github.com/issu-lab/load-manager) as superseded
   with a link to its replacement, or archive it. Keep it available until the
   replacement is verified; do not retire it based on automated tests alone.
@@ -171,7 +196,7 @@ files from `custom_components/loadpilot/`.
 This project is part of the **iSSU Open Homelab ecosystem**.
 
 <a href="https://github.com/issu-lab/Open-Homelab">
-  <img src="https://raw.githubusercontent.com/issu-lab/loadpilot/main/assets/issu-open-homelab-badge.png"
+  <img src="https://raw.githubusercontent.com/issu-lab/loadmanager/main/assets/issu-open-homelab-badge.png"
        alt="Explore iSSU Open Homelab"
        width="480">
 </a>

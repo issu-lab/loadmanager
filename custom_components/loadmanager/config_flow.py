@@ -42,7 +42,7 @@ POWER_UNITS = {"W", "kW", "MW"}
 
 MINIMAL_SCHEMA = vol.Schema(
     {
-        vol.Required(CONF_NAME, default="loadPilot"): selector.TextSelector(),
+        vol.Required(CONF_NAME, default="loadManager"): selector.TextSelector(),
         vol.Required(CONF_POWER_SENSOR): selector.EntitySelector(
             selector.EntitySelectorConfig(domain="sensor")
         ),
@@ -156,7 +156,7 @@ def _device_errors(hass, data, devices, editing=None):
     return {}
 
 
-class LoadManagerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
+class loadManagerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """Handle a config flow. Single instance."""
 
     VERSION = 1
@@ -193,7 +193,7 @@ class LoadManagerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         if user_input.get("add_another"):
             return await self.async_step_device()
         data = {**self._globals, CONF_DEVICES: self._devices}
-        return self.async_create_entry(title=self._globals.get(CONF_NAME, "loadPilot"), data=data)
+        return self.async_create_entry(title=self._globals.get(CONF_NAME, "loadManager"), data=data)
 
     # NOTE: HA has no variable-length repeating group inside one voluptuous
     # form; devices are added in immediate follow-up steps of the SAME initial
@@ -213,10 +213,10 @@ class LoadManagerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     @staticmethod
     def async_get_options_flow(config_entry):
-        return LoadManagerOptionsFlow()
+        return loadManagerOptionsFlow()
 
 
-class LoadManagerOptionsFlow(config_entries.OptionsFlow):
+class loadManagerOptionsFlow(config_entries.OptionsFlow):
     """Edit global settings or individual loads; retain unrelated options."""
 
     def _current(self):

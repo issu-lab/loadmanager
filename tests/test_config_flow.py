@@ -14,7 +14,7 @@ pytest.importorskip("pytest_homeassistant_custom_component")
 from homeassistant import config_entries
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-DOMAIN = "loadpilot"
+DOMAIN = "loadmanager"
 LOAD = {"name": "Heater", "entity_id": "switch.heater", "priority": 5,
         "estimated_power": 1000, "enabled": True}
 CONFIG = {"name": "Loads", "power_sensor": "sensor.total", "contracted_power": 3000,

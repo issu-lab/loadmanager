@@ -9,12 +9,12 @@ from .entity import LoadManagerEntity
 
 async def async_setup_entry(hass, entry, async_add_entities) -> None:
     async_add_entities([
-        LoadManagerAutomationSwitch(entry.runtime_data),
-        LoadManagerAggressiveSwitch(entry.runtime_data),
+        loadManagerAutomationSwitch(entry.runtime_data),
+        loadManagerAggressiveSwitch(entry.runtime_data),
     ])
 
 
-class LoadManagerAutomationSwitch(LoadManagerEntity, SwitchEntity):
+class loadManagerAutomationSwitch(LoadManagerEntity, SwitchEntity):
     """Enable / disable automatic load management."""
 
     _attr_icon = "mdi:power-settings"
@@ -33,7 +33,7 @@ class LoadManagerAutomationSwitch(LoadManagerEntity, SwitchEntity):
         await self._controller.async_set_active(False)
 
 
-class LoadManagerAggressiveSwitch(LoadManagerEntity, SwitchEntity):
+class loadManagerAggressiveSwitch(LoadManagerEntity, SwitchEntity):
     """Aggressive mode: shed earlier (lower thresholds + shorter timing),
 
     derived from the configured NORMAL values; restoration stays untouched.

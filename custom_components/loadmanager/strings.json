@@ -1,9 +1,9 @@
 {
-  "title": "loadPilot",
+  "title": "loadManager",
   "config": {
     "step": {
       "user": {
-        "title": "loadPilot",
+        "title": "loadManager",
         "description": "Native Home Assistant load management. No AppDaemon, no MQTT. Only essentials here; adjust the rest in Settings.",
         "data": {
           "name": "Name",
@@ -12,7 +12,7 @@
         }
       },
       "reconfigure": {
-        "title": "Reconfigure loadPilot",
+        "title": "Reconfigure loadManager",
         "data": {
           "name": "Name",
           "power_sensor": "Total power sensor (W)",
@@ -55,7 +55,7 @@
   "options": {
     "step": {
       "init": {
-        "title": "loadPilot settings",
+        "title": "loadManager settings",
         "menu_options": {
           "advanced": "Advanced settings",
           "devices": "Managed loads",
@@ -63,7 +63,7 @@
         }
       },
       "advanced": {
-        "title": "loadPilot settings",
+        "title": "loadManager settings",
         "description": "Advanced parameters (normal mode; aggressive mode is derived automatically).",
         "data": {
           "power_sensor": "Power sensor",

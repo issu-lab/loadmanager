@@ -1,4 +1,4 @@
-# loadPilot configuration and operation
+# loadManager configuration and operation
 
 [Back to README](../README.md)
 
@@ -195,7 +195,7 @@ state. Nothing about an existing AppDaemon setup is required at runtime.
 
 ## Notifications
 
-Select an existing `notify` entity in advanced settings. loadPilot calls
+Select an existing `notify` entity in advanced settings. loadManager calls
 `notify.send_message` with the selected entity and one combined title/message,
 so a target does not need optional title support. Legacy stored `notify.*`
 service identifiers remain supported. Delivery failures are logged and do not

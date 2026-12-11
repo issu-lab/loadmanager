@@ -1,5 +1,5 @@
 {
-  "name": "loadPilot",
+  "name": "loadManager",
   "render_readme": true,
   "homeassistant": "2026.2.3"
 }

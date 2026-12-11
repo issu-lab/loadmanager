@@ -1,8 +1,8 @@
-"""Constants. loadPilot integration constants."""
+"""Constants. loadManager integration constants."""
 
 from __future__ import annotations
 
-DOMAIN = "loadpilot"
+DOMAIN = "loadmanager"
 
 STORAGE_VERSION = 1
 STORAGE_KEY = f"{DOMAIN}.state"

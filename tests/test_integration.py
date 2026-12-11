@@ -21,7 +21,7 @@ from homeassistant.core import HomeAssistant  # noqa: E402
 from homeassistant.helpers import entity_registry as er  # noqa: E402
 from pytest_homeassistant_custom_component.common import MockConfigEntry  # noqa: E402
 
-DOMAIN = "loadpilot"
+DOMAIN = "loadmanager"
 
 CONFIG = {
     "power_sensor": "sensor.house_power",

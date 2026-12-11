@@ -18,11 +18,11 @@ jobs:
       - name: Validate release package
         run: python scripts/validate_package.py
       - name: Build integration ZIP
-        run: python scripts/build_release.py "${{ runner.temp }}/loadpilot.zip"
+        run: python scripts/build_release.py "${{ runner.temp }}/loadmanager.zip"
       - uses: actions/upload-artifact@v4
         with:
-          name: loadpilot-beta
-          path: ${{ runner.temp }}/loadpilot.zip
+          name: loadmanager-beta
+          path: ${{ runner.temp }}/loadmanager.zip
   runtime-tests:
     runs-on: ubuntu-latest
     steps:
