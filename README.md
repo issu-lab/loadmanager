@@ -31,7 +31,7 @@ and entities.
 | Recommended for production | No |
 | Setup difficulty | 🟡 Intermediate; requires conservative device estimates and supervised testing |
 | Documentation | README and configuration reference |
-| Next beta | `0.1.0b2` — prepared locally; publication pending |
+| Current version | `0.1.0b2` / GitHub tag `v0.1.0b2` |
 | Home Assistant | Minimum packaged version `2026.2.3`; automated runtime tests on that version |
 | Instances | One per Home Assistant |
 
@@ -85,9 +85,6 @@ blocks further commands until feedback or explicit, supervised recovery.
 [![Open loadManager in your Home Assistant Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=issu-lab&repository=loadmanager&category=integration)
 
 <!-- ha-marketplace:exclude-end -->
-
-> The renamed repository and `v0.1.0b2` are prepared locally and have not yet
-> been published. The button and download instructions below target that publication.
 
 This beta is distributed as a **custom repository**, not a default-catalog listing.
 
