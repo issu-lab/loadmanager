@@ -68,6 +68,7 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
             "devices": [{"entity_id": "switch.heater", "name": "Heater",
                 "power_sensor": "sensor.heater", "estimated_power": 1000}]}
         self.controller = self.make()
+        self.controller.is_active = True
 
     def make(self):
         return adapter.LoadManagerController(self.hass, "test", self.config)
@@ -271,6 +272,7 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
             "estimated_power": {"heat": 1000, "cool": 1200}}]
         self.states["climate.room"] = SimpleNamespace(state="cool", attributes={})
         self.controller = c = self.make()
+        c.is_active = True
         self.effect = self.confirm
         await c._switch_off_step()
         self.assertEqual(c.saved_climate_modes["climate.room"], "cool")
@@ -304,6 +306,59 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
         await c._switch_off_step()
         self.assertFalse(self.calls)
         self.assertIsNone(c.pending_command)
+
+
+    async def test_fresh_install_starts_inactive(self):
+        c = self.make()
+        await c._async_load_storage()
+        self.assertFalse(c.is_active)
+
+    async def test_notify_entity_uses_send_message_and_target(self):
+        c = self.controller
+        c.notification_service = "notify.test"
+        self.states["notify.test"] = SimpleNamespace(state="unknown", attributes={})
+        await c._notify("Title", "Message")
+        self.assertEqual(self.calls, [("notify", "send_message",
+            {"entity_id": "notify.test", "message": "Title\nMessage"})])
+
+    async def test_legacy_notification_service(self):
+        self.controller.notification_service = "notify.mobile_app_example"
+        await self.controller._notify("Title", "Message")
+        self.assertEqual(self.calls[0][:2], ("notify", "mobile_app_example"))
+
+    async def test_recovery_requires_master_off(self):
+        await self.controller._switch_off_step()
+        self.assertEqual(await self.controller.async_resolve_pending(), "disable_first")
+        self.assertIsNotNone(self.controller.pending_command)
+
+    async def test_acknowledge_failed_shed_never_retries_or_fakes_event(self):
+        c = self.controller
+        await c._switch_off_step()
+        await c.async_set_active(False)
+        self.assertIsNone(await c.async_resolve_pending())
+        self.assertEqual(len(self.calls), 1)
+        self.assertIsNone(c.pending_command)
+        self.assertFalse(c.devices_switched_off)
+        self.assertFalse(c.event_log.events)
+        self.assertFalse(c.is_active)
+
+    async def test_acknowledge_failed_restore_retains_shed_load(self):
+        c = self.prepare_restore()
+        await c._restore_step(100)
+        await c.async_set_active(False)
+        self.assertIsNone(await c.async_resolve_pending())
+        self.assertEqual(len(self.calls), 1)
+        self.assertEqual(c.devices_switched_off, ["switch.heater"])
+        self.assertFalse(c.event_log.events)
+        self.assertFalse(c.restore_logic.ready_since)
+
+    async def test_recovery_unknown_state_cannot_discard_intent(self):
+        c = self.controller
+        await c._switch_off_step()
+        await c.async_set_active(False)
+        self.states["switch.heater"].state = "unavailable"
+        self.assertEqual(await c.async_resolve_pending(), "state_unavailable")
+        self.assertIsNotNone(c.pending_command)
 
 
 if __name__ == "__main__":

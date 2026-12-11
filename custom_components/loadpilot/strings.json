@@ -58,7 +58,8 @@
         "title": "loadPilot settings",
         "menu_options": {
           "advanced": "Advanced settings",
-          "devices": "Managed loads"
+          "devices": "Managed loads",
+          "recovery": "Resolve pending command"
         }
       },
       "advanced": {
@@ -116,16 +117,30 @@
           "power_auto": "Estimated power — auto (W, climate only)",
           "power_heat_cool": "Estimated power — heat_cool (W, climate only)"
         }
+      },
+      "recovery": {
+        "title": "Resolve pending command",
+        "description": "Turn off Automazione Carichi first. Inspect the device and pending_command attribute. Acknowledging accepts the current entity state without sending or retrying any device command. An off load stays queued for a later controlled restoration.",
+        "data": {
+          "confirm": "I inspected the device and acknowledge its current state"
+        }
       }
     },
     "error": {
       "invalid_power_sensor": "Choose a power sensor with a W, kW or MW unit.",
       "invalid_settings": "Contracted power must be positive and the red factor greater than the yellow factor.",
-      "duplicate_device": "This entity is already configured."
+      "duplicate_device": "This entity is already configured.",
+      "disable_first": "Turn off Automazione Carichi before acknowledging.",
+      "state_unavailable": "A known device state is required. Check the device connection first.",
+      "no_pending": "There is no pending command.",
+      "confirm_required": "Confirm that you inspected the device."
     },
     "abort": {
       "loads_busy": "Wait until all shed loads are restored and any pending command is confirmed before editing loads.",
-      "last_device": "At least one managed load is required."
+      "last_device": "At least one managed load is required.",
+      "no_pending": "There is no pending command.",
+      "not_loaded": "The integration must be loaded.",
+      "recovery_complete": "Pending command resolved. No device command was sent. The master switch remains off."
     }
   }
 }

@@ -1,374 +1,174 @@
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/loadpilot-banner-dark.png">
-  <source media="(prefers-color-scheme: light)" srcset="assets/loadpilot-banner-light.png">
-  <img src="assets/loadpilot-banner-light.png" alt="loadPilot — Native Home Assistant load control" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/issu-lab/loadpilot/main/assets/loadpilot-banner-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/issu-lab/loadpilot/main/assets/loadpilot-banner-light.png">
+  <img src="https://raw.githubusercontent.com/issu-lab/loadpilot/main/assets/loadpilot-banner-light.png" alt="loadPilot — Native Home Assistant load control" width="100%">
 </picture>
+
+<div align="center">
+
+[![Status](https://img.shields.io/badge/status-experimental-F800FF?style=flat-square)](#project-status)
+[![Beta](https://img.shields.io/github/v/release/issu-lab/loadpilot?include_prereleases&style=flat-square&label=beta)](https://github.com/issu-lab/loadpilot/releases)
+[![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2026.2.3%2B-41BDF5?style=flat-square&logo=homeassistant&logoColor=white)](https://www.home-assistant.io/)
+[![Marketplace](https://img.shields.io/badge/Home%20Assistant-Marketplace-41BDF5?style=flat-square&logo=homeassistant&logoColor=white)](#installation-with-marketplace)
+[![License](https://img.shields.io/badge/license-MIT-F800FF?style=flat-square)](LICENSE)
 
 **Native Home Assistant integration for automatic electrical load shedding and restoration.**
 
-> [!WARNING]
-> Experimental pre-release under preparation. No beta release has been published
-> yet. Not validated on physical loads; not recommended for production.
+</div>
 
-Repository and Home Assistant domain: `loadpilot`. This is the native successor
-project, independent from the existing AppDaemon [Load Manager](https://github.com/issu-lab/load-manager).
-No AppDaemon, MQTT or external runtime requirements. Historical draft identifiers
-are not migrated automatically; any previous draft installation must be reviewed
-before installing this renamed integration.
-
-loadPilot watches total household power and, when consumption stays above
-safe thresholds, disconnects configured loads by priority, restoring them when
-sufficient power is available again. It is a native custom integration
-(`custom_components/loadpilot`), modeled on the native `energy-report` pattern.
-
----
+loadPilot monitors household power, disconnects configured non-essential loads
+by priority during sustained overload and restores them when sufficient power
+is available. It runs inside Home Assistant, without AppDaemon, MQTT or external
+runtime packages. Configuration and diagnostics use native Home Assistant flows
+and entities.
 
 ## Project Status
 
 | Field | Current state |
 |---|---|
-| **Maturity** | 🔵 Experimental / beta preparation |
-| **Production use** | ❌ Not recommended yet |
-| **Recommended for production** | ❌ No (test on a separate instance first) |
-| **Setup difficulty** | 🟢 Beginner (minimal setup) + 🔴 advanced options |
-| **Documentation** | 🟡 This file |
-| **Current version** | `0.0.0-draft` |
-| **Minimum Home Assistant** | runtime-tested on Home Assistant 2026.2.3; minimum supported version not established |
-| **Local tests** | 71 tests pass: 34 core, 23 adapter-double and 14 isolated Home Assistant runtime tests |
-| **AppDaemon** | ❌ not required |
-| **MQTT** | ❌ not required |
-| **External requirements** | `requirements: []` |
-| **Instances** | **single instance** per Home Assistant |
+| Maturity | 🔵 Experimental — first public beta |
+| Used in my homelab | Not yet; isolated tests only |
+| Recommended for production | No |
+| Setup difficulty | 🟡 Intermediate; requires conservative device estimates and supervised testing |
+| Documentation | README and configuration reference |
+| Current version | `0.1.0b1` / GitHub tag `v0.1.0b1` |
+| Home Assistant | Minimum packaged version `2026.2.3`; automated runtime tests on that version |
+| Instances | One per Home Assistant |
 
-> [!IMPORTANT]
-> loadPilot can automatically turn real loads off and on. **It is not a
-> replacement for certified electrical protection, circuit breakers or
-> load-control hardware.** Never use it to control safety-critical equipment.
-> Test every device carefully on a separate instance with non-critical loads
-> before any real use, and keep a manual override available.
-
----
+> [!WARNING]
+> This project is experimental and is public for development and testing. Do not
+> use it in production unless you understand the risks and can validate it
+> independently. It can switch real loads and is not certified electrical
+> protection. The master starts **off** on a new installation. Never manage the
+> same loads with both loadPilot and the AppDaemon Load Manager.
 
 ## Why It Exists
 
-A contracted power limit can be exceeded by ordinary household use. Reacting to
-every short spike is noisy; ignoring sustained overload risks breaker trips.
-loadPilot combines instantaneous power, a moving average, configurable
-persistence timers and device priorities to shed non-essential loads early and
-restore them safely once power is available, without requiring a second
-automation runtime or an MQTT broker.
-
-Photovoltaic export is handled correctly: negative readings remain visible for
-monitoring but are normalized to zero for load-control decisions.
-
----
-
-## Home Assistant Integration and Device
-
-- Native `custom_components` integration; `config_flow`; **no AppDaemon, no
-  MQTT, no YAML, no `apps.yaml`**.
-- One Home Assistant **device** per instance; native **entities** with
-  `unique_id`, device registry, translations, icons and diagnostics.
-- **Single instance:** a second instance is aborted.
-- `iot_class: calculated`; `integration_type: device`.
-- Consumes existing Home Assistant entities (`sensor`, `switch`, `climate`,
-  `input_boolean`). Does not talk to hardware, MQTT brokers, cloud APIs or
-  electricity providers directly.
-- Persistent state in Home Assistant **`.storage`** (`Store`), not custom files.
-
----
+Short consumption spikes and sustained overload need different responses.
+loadPilot combines instantaneous power, a four-sample moving average, persistence
+timers and hysteresis to manage configured non-essential loads. It is the native
+successor project to the separate [AppDaemon Load Manager](https://github.com/issu-lab/load-manager),
+with independent configuration and stored state.
 
 ## Features
 
-- ⚡ **Three-zone control:** green / yellow / red with hysteresis.
-- 📊 **Moving-average filter** (4 valid samples) on normalized power.
-- 🔴 **Faster reaction** to critical instantaneous peaks (red zone uses instantaneous power).
-- 🟡 **Persistence timer** before shedding on yellow; shorter timer on red.
-- 🔌 **Priority-based disconnection** (higher priority shed first).
-- 🔁 **LIFO restoration** with exponential backoff + final delay + power check.
-- 🌡️ Supports `switch`, `climate`, `input_boolean`.
-- 🔥 **Climate mode preserved** across shed/restore (`off` → previous HVAC mode; per-mode estimated power).
-- 🔥 **Aggressive mode switch** (see below).
-- 💾 **Persistent** state across restarts (`Store`): active flag, aggressive flag, shed list, climate modes, backoff, event history.
-- 📱 Optional **notification** on shed / restore.
-- 📣 **Native event** entity + `hass` events instead of MQTT event history.
-- 🛡️ **Fail-safe:** invalid power reading → pause without switching.
-- 🩺 **Diagnostics, including pending commands.**
-- 🧩 **Minimal setup** + **advanced settings menu** afterwards.
+- Yellow/red thresholds derived from contracted power, with configurable timing.
+- Priority-based shedding and LIFO restoration with available-power checks.
+- `switch`, `climate` and `input_boolean` loads; HVAC mode restoration and per-mode estimates.
+- W, kW and MW conversion; invalid total power pauses all switching.
+- Persistent command intent and entity-state confirmation; no automatic retries.
+- Conservative restore estimates using configured and observed active power.
+- Master and aggressive switches; native sensors, events and diagnostics.
+- Guided setup, editable loads, optional notifications and guarded pending-command recovery.
+- Light/dark README banners and the shared two-arc integration icon.
 
----
+## How It Works
 
-## Installation
+A periodic controller reads the total power sensor. Yellow decisions use the
+moving average; red decisions use instantaneous normalized consumption. Export
+remains visible as a negative reading but counts as zero for control decisions.
+After startup stabilization and a persistence timer, the highest-priority active
+load is requested off. State and events are updated only after entity feedback.
 
-### Native custom integration (manual)
+Restoration checks the most recently shed load first. It requires a backoff,
+available power for the expected load, and a continuous final delay. Both present
+and averaged consumption are checked. Zero consumption while a load is off is
+never treated as its expected running power.
 
-1. Copy `custom_components/loadpilot` into your Home Assistant `custom_components`
-   directory (or install via HACS when published).
-2. Restart Home Assistant.
-3. **Settings → Devices & Services → Add Integration** → search the integration.
-4. Complete the guided setup below.
+No compatible/available power reading means no switching. An unconfirmed request
+blocks further commands until feedback or explicit, supervised recovery.
 
-No AppDaemon, no MQTT broker, no extra Python packages, no YAML required.
+## Installation with Marketplace
 
-> Keep a backup and test on a non-production instance first.
+This beta is distributed as a **custom repository**, not a default-catalog listing.
 
----
+1. Open Home Assistant Marketplace, then **Custom repositories**.
+2. Add `https://github.com/issu-lab/loadpilot` with category **Integration**.
+3. Enable beta/pre-release versions in the repository download dialog if needed
+   and select **`v0.1.0b1`**, rather than an unspecified development branch.
+4. Download the integration and restart Home Assistant.
+5. Open **Settings → Devices & services → Add integration → loadPilot**.
 
-## Guided Setup
+Menu labels may vary with the installed Marketplace version. In installations
+where the community store still has its former label, use its Custom repositories
+menu; the repository URL and integration category are the same.
 
-**Screen 1 — essentials only** (everything else stays default):
+### Manual installation
 
-1. **Name** — instance name.
-2. **Power sensor** (`power_sensor`) — total household power sensor in watts
-   (`sensor`, `device_class: power`, W/kW/MW); current consumption minus PV
-   export where available. Required.
-3. **Contracted power** (`contracted_power`) — contracted power in watts.
-   Required. Default `3000`.
+Download `loadpilot.zip` from the [beta release](https://github.com/issu-lab/loadpilot/releases/tag/v0.1.0b1).
+Create `custom_components/loadpilot/` in your Home Assistant configuration and
+extract the ZIP contents into that directory. Restart Home Assistant and add
+loadPilot from Devices & services. Do not extract into a second nested
+`loadpilot/loadpilot/` directory.
 
-**Then, still in the initial setup, before saving — at least one load:**
+## Configuration and First Use
 
-4. **Add load** (repeatable, add as many as needed; at least one required):
-   - **name**;
-   - **entity** (`switch`, `climate`, or `input_boolean`); type is read from the entity;
-   - **priority** (higher number = shed first; ties broken deterministically);
-   - **power sensor** (optional, real per-load wattage);
-   - **estimated power** (optional fallback in W when no per-load sensor; for
-     `climate`, optional per-mode values `heat` / `cool` / `dry` / `fan_only` /
-     `auto` / `heat_cool`, with `heat` fallback. Without a positive estimate or
-     observation, automatic restoration is blocked);
-   - **enabled** (a disabled load is never shed).
+1. Select the total **power** sensor (W, kW or MW), contracted watts and instance name.
+2. Add at least one non-critical load, its priority and a conservative running-power estimate.
+3. Review the created entities. **Automazione Carichi remains off** until enabled.
+4. In Configure, review advanced settings and individual loads. Higher numeric
+   priority is shed first; configure HVAC estimates for the modes actually used.
+5. Start with one supervised, non-critical load. Keep physical/manual override
+   and the previous configuration available. Enable the master only when ready.
 
-**No advanced parameter is requested initially.** Soglie, isteresi, timer,
-ritardi, `notification_service`, ecc. stay default and are changed later.
+An `input_boolean` is a logical command target; its state is not physical proof
+that an appliance switched. The same limitation applies to optimistic device
+integrations. Review the device before allowing automatic restoration.
 
-**Settings menu (`options_flow`), after setup:** advanced parameters plus a
-managed-load menu to add, edit and remove individual loads, including HVAC
-mode estimates. At least one load must remain; duplicate entities are rejected.
-Load-list changes are blocked while a load is shed or a command awaits feedback.
-Global-setting edits preserve the load list and other existing options.
-`reconfigure` changes name, total power sensor and contracted power, including
-previous options overrides. **Aggressive mode adds no field** — it is a switch.
-**No second instance.**
+For all defaults, entities, notifications, recovery and migration steps, read
+[Configuration and operation](docs/CONFIGURATION.md).
 
----
+## Verification
 
-## Default Settings
+The automated suite covers the pure motor, adapter doubles and an isolated
+Home Assistant `2026.2.3` runtime with simulated states, services and storage.
+It does not demonstrate physical device behavior, a real Marketplace install or
+compatibility with every newer Home Assistant release.
 
-Initial-only essentials are `name`, `power_sensor`, `contracted_power`.
-
-| Setting | Default | Purpose |
-|---|---:|---|
-| `contracted_power` | `3000` W | contracted power; thresholds are derived |
-| `yellow_factor` | `1.10` | yellow threshold = `contracted_power × yellow_factor` |
-| `red_factor` | `1.33` | red threshold = `contracted_power × red_factor` |
-| `hysteresis` | `50` W | anti-flicker around thresholds |
-| `timer_yellow_seconds` | `100` s | yellow persistence before shedding |
-| `timer_red_seconds` | `10` s | red persistence before shedding |
-| `delay_between_switchoff` | `5` s | minimum time between two disconnections |
-| `delay_restore_minutes` | `1` min | final restore delay once conditions hold |
-| `exponential_pause_base` | `5` s | backoff base `base × 2^(n-1)`, cap `900` s |
-| `loop_interval_seconds` | `5` s | evaluation interval (timer step) |
-| `notification_service` | none | optional `notify` target |
-| `startup_limit` | `4` cycles | stabilisation before acting (~20 s) |
-
-Timers are in seconds and advance by `loop_interval_seconds`; minimum effective
-timer is **1 cycle**. Constants not exposed: moving-average size `4`; zone
-ordering; restoration safety.
-
-**Contracted-power examples** (generic; not tied to any specific installation):
-
-| `contracted_power` | Yellow (normal) | Red (normal) | Yellow (aggressive) | Red (aggressive) |
-|---:|---:|---:|---:|---:|
-| `2000` W | `2200` | `2660` | `2100` | `2300` |
-| `2500` W | `2750` | `3325` | `2625` | `2875` |
-| `3000` W | `3300` | `3990` | `3150` | `3450` |
-
----
-
-## Aggressive Mode
-
-A native **`switch`** (`Modalita Aggressiva`, default **off**, persistent). No
-extra configuration. Effective **only while the automation master switch is on**.
-
-**Normal mode** = exactly the behaviour described above.
-
-**Aggressive mode (Variant T+S), derived from your NORMAL values:**
-
-- **Soglie:** default `yellow_factor` `1.10→1.05`, `red_factor` `1.33→1.15`.
-  Custom normal factors lower than these caps stay unchanged; aggressive mode
-  never raises a threshold.
-- **Intervention timing ÷3 with safety floor** (`clamp(normal/3, FLOOR, normal)`):
-  `timer_yellow_seconds` ÷3, `timer_red_seconds` ÷3, min **1 cycle**, never `0`,
-  never above normal.
-- **Unchanged:** `delay_between_switchoff`, `delay_restore_minutes`,
-  `exponential_pause_base`, `hysteresis`, `loop_interval_seconds`,
-  `contracted_power`, `startup_limit`, `priority`, `enabled`, **restoration**,
-  **fail-safe**, master switch.
-
-Aggressive mode means **shed earlier; restore no faster**. It reduces the risk
-of contract overload but **does not eliminate false positives on real transient
-peaks** and is **not certified protection**.
-
----
-
-## Safety and Fail-Safe
-
-- If `power_sensor` is `unknown`, `unavailable`, non-numeric, `nan`, `inf`, or
-  missing: the sample is **not** added to the average; history and timers are
-  cleared; `ready_since` is cleared; startup restarts; zone becomes
-  **`unavailable`**; **nothing is shed and nothing is restored**.
-- If the sensor goes offline **during a peak**, true power cannot be known; the
-  system pauses safely. Physical protection (breaker) remains the last defence.
-- A load already powered on manually is removed from the shed list without action.
-- Shed-then-restore is **LIFO**; restore requires exponential pause + available
-  power ≥ expected load power + final delay. Present power is the maximum of
-  instantaneous consumption and moving average. Expected load power is the
-  maximum of configured estimate and the latest positive reading while on,
-  persisted across restarts. Zero consumption while off is never an estimate.
-  Unknown/unavailable or disabled loads are not automatically restored.
-- Total and individual power sensors must expose W, kW or MW; readings are
-  converted to watts. Missing or unsupported units make a reading invalid.
-- Yellow/red zones, invalid total power, master-switch changes and restart
-  interrupt restoration readiness; a new continuous safe interval is required.
-- A service call is a request, not success. Its target and intent are persisted
-  before dispatch. Shed/restored accounting, events and notifications occur
-  only once the entity reports the expected switch state or exact HVAC mode.
-  This is **entity-state confirmation, not independent physical proof**.
-- While a command remains unconfirmed, all further switching is blocked, even
-  after restart. Service errors are treated as ambiguous; there is no automatic
-  resend. Inspect `pending_command` on the zone sensor or diagnostics, verify
-  the device and resolve the expected state manually. Disabling the master
-  prevents further commands but does not discard an unresolved intent.
-- Concurrent scheduled cycles cannot dispatch duplicate commands.
-- Restoration timing is **not** shortened in aggressive mode.
-- **Not certified electrical protection.**
-
----
-
-## Entities
-
-One device per instance. Native platforms:
-
-**Switch** (`switch`) — `unique_id` shown; `entity_id` is generated from the name
-- **Automazione Carichi** (`<entry>_automation`) — master `is_active`, persistent.
-- **Modalita Aggressiva** (`<entry>_aggressive`) — aggressive mode, persistent.
-
-**Sensor** (`sensor`)
-- **Stato Carico** (`<entry>_zone`) — `green` / `yellow` / `red` / `unavailable` /
-  `startup` / `off`; attributes: `yellow_timer`, `red_timer`, `yellow_threshold`,
-  `red_threshold`, `hysteresis`, `system_status`, `yellow_zone`, `mode`, `aggressive`.
-- **Potenza Reale** (`<entry>_real_power`, `device_class=power`, W, `measurement`) —
-  original signed reading, incl. PV export.
-- **Potenza Media Mobile** (`<entry>_average_power`, `device_class=power`, W, `measurement`) —
-  normalized moving average used for decisions.
-- **Carichi Distaccati** (`<entry>_shed_devices`) — count + list of shed entities/devices.
-- **Registro Eventi** (`<entry>_last_event`) — formatted latest events + `events` attribute
-  (latest 5 shed/restoration events).
-
-**Event** (`event`)
-- **Eventi Carichi** (`<entry>_events`) — native event `shed` / `restored`
-  (`device`, `priority`, `power`). No MQTT.
-
----
-
-## Diagnostics
-
-`diagnostics.py` exposes: configured `power_sensor`, `contracted_power`, timers,
-factors, `hysteresis`, `loop_interval`, `delay_*`, `exponential_pause_base`,
-current `zone`, `mode`, `is_active`, `aggressive`, `pending_command`,
-last observed per-load power, `real_power`,
-`average_power`, `devices_switched_off`, managed `devices` (name, entity,
-type, priority, power sensor, estimated power, enabled), `restore` backoff
-state, `saved_climate_modes`, event history. Secrets (e.g. notification target)
-are excluded. (Draft: `repairs` not yet implemented.)
-
----
-
-## Migration (from the AppDaemon loadPilot)
-
-The native version replaces AppDaemon + MQTT; it does **not** reuse AppDaemon
-state. Nothing about an existing AppDaemon setup is required at runtime.
-
-- Reconfigure `power_sensor`, `contracted_power`, and re-add the same managed
-  loads (names, entities, `priority`, optional per-load `power_sensor`,
-  `estimated_power`, `enabled`) in the guided setup.
-- Re-enter advanced parameters in the settings menu if you had changed the
-  native/AppDaemon defaults.
-- **Not migrated automatically:** MQTT-discovered entities
-  (`appdaemon/gestione_energia/*`), `climate_states.json`, in-memory shed list,
-  event history; review dashboards/automations pointing at MQTT entities and
-  repoint them to the native entities above. Keep only one system active for a
-  given load set during cutover.
-
----
-
-## Development
-
-Core and controller-double tests (no Home Assistant needed; runtime modules are skipped):
-
-```shell
+```sh
 python3 -m unittest discover -s tests -v
-```
-
-Runtime tests (isolated environment, dependencies pinned in `requirements-test.txt`):
-
-```shell
+# Full runtime suite in an isolated virtual environment:
 python3 -m pip install -r requirements-test.txt
 python3 -m pytest tests -o asyncio_mode=auto -p no:cacheprovider --timeout=30
+python3 scripts/validate_package.py
 ```
 
-Syntax / JSON:
+GitHub validation runs local package/unit checks, the isolated runtime suite,
+Hassfest and Marketplace validation. A deterministic release ZIP contains only
+files from `custom_components/loadpilot/`.
 
-```shell
-python3 -m compileall custom_components tests
-python3 -m json.tool custom_components/loadpilot/manifest.json
-```
+## Known Limitations and Safety
 
-`hassfest`, `ruff`, HACS validation and a `docs/ARCHITECTURE.md` are **not yet**
-included (draft).
+- No physical load/device validation has been completed for this beta.
+- State feedback is not independent proof of electrical switching.
+- Estimates and recent measurements do not guarantee an appliance's maximum
+  consumption or startup surge; choose conservative estimates.
+- Unconfirmed commands deliberately block further actions. Turn the master off,
+  inspect the device, then use **Configure → Resolve pending command**.
+- No automatic migration from AppDaemon or the old draft domain.
+- One instance only; editing loads is blocked while loads are shed or a command is pending.
+- No certified protection, automatic emergency recovery, or guarantee against breaker trips.
+- Physical screenshots and real-device acceptance remain pending; no mock interface is presented as proof.
 
-**Verification status:** 34 pure-core tests and 23 controller tests with in-memory
-HA doubles pass without Home Assistant. The complete pytest suite passes all
-71 tests plus 8 subtests on Home Assistant 2026.2.3, using only simulated states,
-services and storage. The 14 HA-runtime tests cover native entities, lifecycle,
-configuration/options/reconfigure, feedback and restoration power checks.
-Python syntax and JSON are checked. The core originated from AppDaemon v2.2;
-restoration and command handling now intentionally add safeguards. A reproducible
-differential comparison against AppDaemon is not included. No live installation,
-physical validation or compatibility claim for newer HA versions is implied.
+## Remaining Work
 
----
-
-## Known Limitations
-
-- **Pre-release:** `hassfest`, `ruff`, translations (`it`),
-  `repairs`, brand assets, HACS packaging are pending.
-- Device-list entry and editing use sequential forms, not `config_subentries`.
-- Aggressive settings never exceed normal thresholds/timing; if normal values
-  are already stricter, switching modes may leave some values unchanged.
-- Notification target compatibility still requires dedicated validation; no
-  `it`/multi-language notifications.
-- Pending-command recovery has no dedicated UI action or automatic timeout;
-  unresolved intents block switching until the expected state is observed.
-- A single recent observation/estimate is not a guaranteed maximum or starting
-  surge for a physical appliance; configure conservative estimates before use.
-- Red zone uses instantaneous normalized power; transient real spikes can shed.
-- Not certified protection; test on a separate instance with non-critical loads.
-- Single instance per Home Assistant.
-
----
+- Install this beta and validate one non-critical load at a time.
+- Observe natural cycles, delayed feedback, unavailable sensors and manual overrides.
+- Verify delivery through the user's notification target and real Marketplace behavior.
+- Confirm README banner theme switching on GitHub before changing other repositories.
 
 ## License
 
-MIT licensing is planned; no license is granted until a `LICENSE` file is added. **Pre-release:** `LICENSE` file to be added before publishing. (Independent
-re-implementation; not affiliated with any hardware or appliance vendor.)
+[MIT](LICENSE) — Copyright © 2026 iSSU Lab.
 
+<div align="center">
 
-## Next steps before the beta
+This project is part of the **iSSU Open Homelab ecosystem**.
 
-- Add an explicit recovery procedure/control for unconfirmed commands.
-- Validate notification targets and compatibility with the destination HA version.
-- Complete isolated acceptance tests, package validation and license before release.
-- Review banner and social-preview drafts in the local artwork workspace.
-- Publish the beta only after local verification; physical validation follows
-  from the published beta. No current live installation is implied.
+<a href="https://github.com/issu-lab/Open-Homelab">
+  <img src="https://raw.githubusercontent.com/issu-lab/loadpilot/main/assets/issu-open-homelab-badge.png"
+       alt="Explore iSSU Open Homelab"
+       width="480">
+</a>
+
+</div>

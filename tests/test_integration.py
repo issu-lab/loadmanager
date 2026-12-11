@@ -72,6 +72,9 @@ async def test_unavailable_power_sensor_pauses_without_switching(hass: HomeAssis
     await hass.async_block_till_done()
 
     controller = entry.runtime_data
+    assert controller.is_active is False
+    await controller.async_set_active(True)
+    await controller.async_tick()
     assert controller.zone == "unavailable"
     assert controller.devices_switched_off == []
     assert controller.real_power is None
@@ -128,6 +131,7 @@ async def test_real_state_confirmation_controls_shed_bookkeeping(hass: HomeAssis
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
     controller = entry.runtime_data
+    await controller.async_set_active(True)
     calls = []
 
     async def accept_without_feedback(call):
@@ -158,6 +162,7 @@ async def test_real_runtime_does_not_restore_using_zero_watts(hass: HomeAssistan
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     controller = entry.runtime_data
+    await controller.async_set_active(True)
     controller.devices_switched_off = ["switch.simulated"]
     controller.restore_logic.ready_since["switch.simulated"] = 0
     calls = []

@@ -229,7 +229,7 @@ class LoadManagerOptionsFlow(config_entries.OptionsFlow):
         )
 
     async def async_step_init(self, user_input=None):
-        return self.async_show_menu(step_id="init", menu_options=["advanced", "devices"])
+        return self.async_show_menu(step_id="init", menu_options=["advanced", "devices", "recovery"])
 
     async def async_step_advanced(self, user_input=None):
         current = self._current()
@@ -290,3 +290,22 @@ class LoadManagerOptionsFlow(config_entries.OptionsFlow):
                 return self.async_abort(reason="last_device")
             return self.async_create_entry(data={**self.config_entry.options, CONF_DEVICES: devices})
         return self._choose_form("remove_device")
+
+
+    async def async_step_recovery(self, user_input=None):
+        controller = getattr(self.config_entry, "runtime_data", None)
+        if controller is None:
+            return self.async_abort(reason="not_loaded")
+        if controller.pending_command is None:
+            return self.async_abort(reason="no_pending")
+        errors = {}
+        if user_input is not None:
+            if not user_input.get("confirm"):
+                errors = {"base": "confirm_required"}
+            else:
+                error = await controller.async_resolve_pending()
+                if error is None:
+                    return self.async_abort(reason="recovery_complete")
+                errors = {"base": error}
+        return self.async_show_form(step_id="recovery", errors=errors,
+            data_schema=vol.Schema({vol.Required("confirm", default=False): selector.BooleanSelector()}))

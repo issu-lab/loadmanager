@@ -1,0 +1,74 @@
+"""Offline package, README and distribution checks."""
+from pathlib import Path
+from html.parser import HTMLParser
+import ast
+import json
+import re
+import struct
+import tempfile
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def validate() -> None:
+    component = ROOT / "custom_components" / "loadpilot"
+    manifest = json.loads((component / "manifest.json").read_text())
+    assert manifest["domain"] == "loadpilot" and manifest["name"] == "loadPilot"
+    assert manifest["version"] == (ROOT / "VERSION").read_text().strip() == "0.1.0b1"
+    assert manifest["documentation"] == "https://github.com/issu-lab/loadpilot"
+    assert manifest["codeowners"] == ["@issu-lab"]
+    assert manifest["requirements"] == [] and manifest["config_flow"]
+    assert "MIT License" in (ROOT / "LICENSE").read_text()
+    for path in component.rglob("*.py"):
+        ast.parse(path.read_text(), filename=str(path))
+    for path in component.rglob("*.json"):
+        json.loads(path.read_text())
+    assert (component / "strings.json").read_bytes() == (component / "translations/en.json").read_bytes()
+    for name, size in {"loadpilot-banner-light.png": (5120, 1280),
+                       "loadpilot-banner-dark.png": (5120, 1280),
+                       "loadpilot-social-preview.png": (1280, 640)}.items():
+        data = (ROOT / "assets" / name).read_bytes()
+        assert data[:8] == b"\x89PNG\r\n\x1a\n"
+        assert struct.unpack(">II", data[16:24]) == size
+    text = (ROOT / "README.md").read_text()
+    base = "https://raw.githubusercontent.com/issu-lab/loadpilot/main/assets/"
+    assert text.startswith("<picture>") and not re.search(r"^# ", re.sub(r"```.*?```", "", text, flags=re.S), re.M)
+    assert '(prefers-color-scheme: dark)' in text and '(prefers-color-scheme: light)' in text
+    assert base + "issu-open-homelab-badge.png" in text
+    assert "![HACS]" not in text and "[![Marketplace]" in text
+
+    class Images(HTMLParser):
+        def handle_starttag(self, tag, attrs):
+            attrs = dict(attrs)
+            if tag == "img":
+                assert not attrs["src"].startswith("assets/"), "HTML images must use raw URLs"
+            for key in ["src", "srcset"]:
+                url = attrs.get(key, "")
+                if url.startswith(base):
+                    assert (ROOT / "assets" / url.removeprefix(base)).is_file()
+    Images().feed(text)
+    for url in re.findall(r'(?<!!)\[[^\]]+\]\(([^)]+)\)', text):
+        if not re.match(r"\w+://|#|/", url):
+            assert (ROOT / url.split("#")[0]).is_file(), url
+    # Build twice to check that the distributable is stable and has no extras.
+    from scripts.build_release import build
+    with tempfile.TemporaryDirectory() as tmp:
+        a, b = Path(tmp) / "a.zip", Path(tmp) / "b.zip"
+        build(a); build(b)
+        assert a.read_bytes() == b.read_bytes()
+        with zipfile.ZipFile(a) as archive:
+            expected = {f.relative_to(component).as_posix() for f in component.rglob("*")
+                        if f.is_file() and "__pycache__" not in f.parts and f.suffix != ".pyc"} | {"LICENSE"}
+            assert set(archive.namelist()) == expected
+            for name in archive.namelist():
+                assert not name.startswith("/") and ".." not in Path(name).parts
+                source = ROOT / "LICENSE" if name == "LICENSE" else component / name
+                assert archive.read(name) == source.read_bytes()
+    print("Package, README, metadata and reproducible ZIP checks passed.")
+
+
+if __name__ == "__main__":
+    import sys
+    sys.path.insert(0, str(ROOT))
+    validate()

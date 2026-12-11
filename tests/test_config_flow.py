@@ -135,3 +135,25 @@ async def test_remove_one_of_two_loads_preserves_advanced_settings(hass):
     assert result["type"] == "create_entry"
     assert e.options["devices"] == [LOAD]
     assert e.options["timer_red_seconds"] == 20
+
+
+async def test_recovery_flow_requires_confirmation_and_master_off(hass):
+    states(hass)
+    e = entry(hass)
+    assert await hass.config_entries.async_setup(e.entry_id)
+    await hass.async_block_till_done()
+    c = e.runtime_data
+    await c.async_set_active(True)
+    c.pending_command = {"entity_id": "switch.heater", "target": "off", "expected_state": "off", "power": 1000}
+    result = await hass.config_entries.options.async_init(e.entry_id)
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "recovery"})
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"confirm": False})
+    assert result["errors"] == {"base": "confirm_required"}
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"confirm": True})
+    assert result["errors"] == {"base": "disable_first"}
+    await c.async_set_active(False)
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"confirm": True})
+    assert result["reason"] == "recovery_complete"
+    assert c.pending_command is None
+    assert c.is_active is False
+    assert c.event_log.events == []

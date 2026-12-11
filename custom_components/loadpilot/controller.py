@@ -56,7 +56,7 @@ class LoadManagerController:
         self.entry_id = entry_id
         self.config = config
 
-        self.is_active: bool = True
+        self.is_active: bool = False
         self.aggressive: bool = False
 
         # Config (defaults identical to AppDaemon v2.2; hardcoded ones now configurable)
@@ -137,7 +137,7 @@ class LoadManagerController:
 
     async def _async_load_storage(self) -> None:
         data = await self._store.async_load() or {}
-        self.is_active = bool(data.get("is_active", True))
+        self.is_active = bool(data.get("is_active", False))
         self.aggressive = bool(data.get("aggressive", False))
         self.state_manager.set_aggressive(self.aggressive)
         self.devices_switched_off = list(data.get("devices_switched_off", []))
@@ -430,13 +430,54 @@ class LoadManagerController:
     async def _notify(self, title: str, message: str) -> None:
         if not self.notification_service:
             return
-        domain, _, service = self.notification_service.partition(".")
-        if not service:
-            domain, service = "notify", domain
         try:
-            await self.hass.services.async_call(domain, service, {"title": title, "message": message}, blocking=False)
-        except Exception:  # noqa: BLE001 - notifications must not break control
-            _LOGGER.warning("Notification service %s unreachable", self.notification_service)
+            if self.hass.states.get(self.notification_service) is not None:
+                await self.hass.services.async_call("notify", "send_message",
+                    {ATTR_ENTITY_ID: self.notification_service, "message": f"{title}\n{message}"}, blocking=True)
+            else:
+                # Compatibility with legacy service identifiers in stored entries.
+                domain, _, service = self.notification_service.partition(".")
+                if domain != "notify" or not service:
+                    raise ValueError("Invalid notification target")
+                await self.hass.services.async_call(domain, service,
+                    {"title": title, "message": message}, blocking=True)
+        except Exception:  # noqa: BLE001 - delivery must not undo confirmed accounting
+            _LOGGER.warning("Notification target unreachable", exc_info=True)
+
+    async def async_resolve_pending(self) -> str | None:
+        """Explicit acknowledgement of the current entity state, without commands."""
+        async with self._tick_lock:
+            if self.is_active:
+                return "disable_first"
+            pending = self.pending_command
+            if not pending:
+                return "no_pending"
+            device = self._device_by_entity_id(pending["entity_id"])
+            state = self.hass.states.get(pending["entity_id"])
+            if device is None or state is None or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
+                return "state_unavailable"
+            if device.entity_type == "climate" and state.state not in (
+                "off", "heat", "cool", "dry", "fan_only", "auto", "heat_cool"
+            ):
+                return "state_unavailable"
+            valid_on = self._is_device_on(device)
+            if not valid_on and state.state != CLIMATE_OFF:
+                return "state_unavailable"
+            if state.state == pending["expected_state"]:
+                await self._reconcile_command()
+            else:
+                # Explicitly acknowledge non-delivery or a manual override.
+                # Keep an off load in the queue; never label this as a successful command.
+                if valid_on and device.entity_id in self.devices_switched_off:
+                    self.devices_switched_off.remove(device.entity_id)
+                    self.restore_logic.clear_device_history(device.entity_id)
+                self.pending_command = None
+                await self._async_save_storage()
+            self.restore_logic.clear_ready_since()
+            self.state_manager.reset_for_unavailable()
+            self.startup_counter = 0
+            self._notify_entities()
+            return None
 
     # --- helpers -----------------------------------------------------------
 
