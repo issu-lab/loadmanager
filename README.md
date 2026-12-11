@@ -152,6 +152,11 @@ files from `custom_components/loadpilot/`.
 
 ## Remaining Work
 
+- After successful real-device acceptance of the native integration (chosen name:
+  **LoadManager**), mark the previous AppDaemon/MQTT repository
+  [issu-lab/load-manager](https://github.com/issu-lab/load-manager) as superseded
+  with a link to its replacement, or archive it. Keep it available until the
+  replacement is verified; do not retire it based on automated tests alone.
 - Install this beta and validate one non-critical load at a time.
 - Observe natural cycles, delayed feedback, unavailable sensors and manual overrides.
 - Verify delivery through the user's notification target and real Marketplace behavior.
