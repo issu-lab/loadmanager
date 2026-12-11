@@ -1,4 +1,8 @@
-# loadPilot
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/loadpilot-banner-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="assets/loadpilot-banner-light.png">
+  <img src="assets/loadpilot-banner-light.png" alt="loadPilot — Native Home Assistant load control" width="100%">
+</picture>
 
 **Native Home Assistant integration for automatic electrical load shedding and restoration.**
 
