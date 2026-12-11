@@ -27,7 +27,7 @@ and entities.
 | Field | Current state |
 |---|---|
 | Maturity | 🔵 Experimental — first public beta |
-| Used in my homelab | Not yet; isolated tests only |
+| Used in my homelab | Supervised switch and climate trials passed at Lodi; wider acceptance pending |
 | Recommended for production | No |
 | Setup difficulty | 🟡 Intermediate; requires conservative device estimates and supervised testing |
 | Documentation | README and configuration reference |
@@ -161,7 +161,9 @@ files from `custom_components/loadmanager/`.
 
 ## Known Limitations and Safety
 
-- No physical load/device validation has been completed for this beta.
+- Physical validation is limited to one heater at Lodi: separate switch and climate
+  shedding/restoration cycles, with metered consumption and user confirmation.
+  Multi-load ordering, error conditions and extended operation remain unverified.
 - State feedback is not independent proof of electrical switching.
 - Estimates and recent measurements do not guarantee an appliance's maximum
   consumption or startup surge; choose conservative estimates.
@@ -170,9 +172,15 @@ files from `custom_components/loadmanager/`.
 - No automatic migration from AppDaemon or the old draft domain.
 - One instance only; editing loads is blocked while loads are shed or a command is pending.
 - No certified protection, automatic emergency recovery, or guarantee against breaker trips.
-- Physical screenshots and real-device acceptance remain pending; no mock interface is presented as proof.
+- Physical screenshots and broader real-device acceptance remain pending; no mock interface is presented as proof.
 
 ## Remaining Work
+
+- For the next supervised multi-load trial, retain the configured 2500 W limit
+  and use two distinct physical loads instead of changing thresholds repeatedly.
+  Review actual consumption and priorities before starting; the climate and its
+  underlying switch represent the same appliance, not two independent loads.
+- Show assigned priorities beside load names in the load editor selection list.
 
 - After successful real-device acceptance of the native integration (chosen name:
   **loadManager**), mark the previous AppDaemon/MQTT repository
