@@ -19,7 +19,7 @@ def load_controller():
         "homeassistant.helpers.storage", package,
     )}
     modules[package].__path__ = [str(Path(__file__).resolve().parents[1] /
-        "custom_components" / "load_manager_draft")]
+        "custom_components" / "loadpilot")]
     const = modules["homeassistant.const"]
     const.ATTR_ENTITY_ID = "entity_id"
     const.STATE_UNAVAILABLE = "unavailable"

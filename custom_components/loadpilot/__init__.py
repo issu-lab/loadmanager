@@ -1,4 +1,4 @@
-"""Native Home Assistant Load Manager integration (DRAFT, name not final).
+"""Native Home Assistant Load Manager integration (pre-release).
 
 No AppDaemon. No MQTT. Pure HA core APIs.
 """

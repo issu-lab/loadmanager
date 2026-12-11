@@ -1,8 +1,8 @@
-"""Constants. PROJECT NAME / DOMAIN NOT FINAL - placeholder."""
+"""Constants. loadPilot integration constants."""
 
 from __future__ import annotations
 
-DOMAIN = "load_manager_draft"  # placeholder; final project name still to be decided
+DOMAIN = "loadpilot"
 
 STORAGE_VERSION = 1
 STORAGE_KEY = f"{DOMAIN}.state"

@@ -1,38 +1,21 @@
-# Load Manager
-
-## Next steps — local project
-
-- Review this native integration after the local workspace reorganization,
-  separately from the public AppDaemon Load Manager. This authorizes analysis,
-  not installation or switching real loads.
-- Decide the final name and destination before renaming or moving the draft.
-- Repeat Home Assistant runtime checks in an isolated test environment before
-  installation; the current local checkpoint does not verify physical devices.
-
-This folder has its own local Git repository on `main`, without a remote. The
-workspace Git excludes `tmp`; this project's Git independently tracks its source
-and documentation. Caches, credentials and runtime data remain excluded.
-
-The workspace entry point is [AGENTS.md](../../../AGENTS.md); the project
-continues to use its provisional name and domain until an explicit decision.
+# loadPilot
 
 **Native Home Assistant integration for automatic electrical load shedding and restoration.**
 
-> **Draft / temporary project. Final name not decided.** The integration domain
-> `load_manager_draft` is a placeholder and will change. This README documents the
-> current code, not a published release. No AppDaemon. No MQTT. No external
-> requirements.
->
-> **Naming candidates (on hold, to be decided later; nothing renamed yet):**
-> 1. **PeakPilot** — explicit peak-shaving + "Pilot"; `peak-pilot` / `peak_pilot`.
-> 2. **PowerPilot** — short, concrete power + "Pilot"; `power-pilot` / `power_pilot`.
-> 3. **LoadPilot** — simple; `load-pilot` / `load_pilot`.
-> See project history for rationale; placeholder `load_manager_draft` stays until then.
+> [!WARNING]
+> Experimental pre-release under preparation. No beta release has been published
+> yet. Not validated on physical loads; not recommended for production.
 
-Load Manager watches total household power and, when consumption stays above
+Repository and Home Assistant domain: `loadpilot`. This is the native successor
+project, independent from the existing AppDaemon [Load Manager](https://github.com/issu-lab/load-manager).
+No AppDaemon, MQTT or external runtime requirements. Historical draft identifiers
+are not migrated automatically; any previous draft installation must be reviewed
+before installing this renamed integration.
+
+loadPilot watches total household power and, when consumption stays above
 safe thresholds, disconnects configured loads by priority, restoring them when
 sufficient power is available again. It is a native custom integration
-(`custom_components/<domain>`), modeled on the native `energy-report` pattern.
+(`custom_components/loadpilot`), modeled on the native `energy-report` pattern.
 
 ---
 
@@ -40,7 +23,7 @@ sufficient power is available again. It is a native custom integration
 
 | Field | Current state |
 |---|---|
-| **Maturity** | 🟡 Draft / active development |
+| **Maturity** | 🔵 Experimental / beta preparation |
 | **Production use** | ❌ Not recommended yet |
 | **Recommended for production** | ❌ No (test on a separate instance first) |
 | **Setup difficulty** | 🟢 Beginner (minimal setup) + 🔴 advanced options |
@@ -54,7 +37,7 @@ sufficient power is available again. It is a native custom integration
 | **Instances** | **single instance** per Home Assistant |
 
 > [!IMPORTANT]
-> Load Manager can automatically turn real loads off and on. **It is not a
+> loadPilot can automatically turn real loads off and on. **It is not a
 > replacement for certified electrical protection, circuit breakers or
 > load-control hardware.** Never use it to control safety-critical equipment.
 > Test every device carefully on a separate instance with non-critical loads
@@ -66,7 +49,7 @@ sufficient power is available again. It is a native custom integration
 
 A contracted power limit can be exceeded by ordinary household use. Reacting to
 every short spike is noisy; ignoring sustained overload risks breaker trips.
-Load Manager combines instantaneous power, a moving average, configurable
+loadPilot combines instantaneous power, a moving average, configurable
 persistence timers and device priorities to shed non-essential loads early and
 restore them safely once power is available, without requiring a second
 automation runtime or an MQTT broker.
@@ -115,7 +98,7 @@ monitoring but are normalized to zero for load-control decisions.
 
 ### Native custom integration (manual)
 
-1. Copy `custom_components/<domain>` into your Home Assistant `custom_components`
+1. Copy `custom_components/loadpilot` into your Home Assistant `custom_components`
    directory (or install via HACS when published).
 2. Restart Home Assistant.
 3. **Settings → Devices & Services → Add Integration** → search the integration.
@@ -297,7 +280,7 @@ are excluded. (Draft: `repairs` not yet implemented.)
 
 ---
 
-## Migration (from the AppDaemon Load Manager)
+## Migration (from the AppDaemon loadPilot)
 
 The native version replaces AppDaemon + MQTT; it does **not** reuse AppDaemon
 state. Nothing about an existing AppDaemon setup is required at runtime.
@@ -334,7 +317,7 @@ Syntax / JSON:
 
 ```shell
 python3 -m compileall custom_components tests
-python3 -m json.tool custom_components/<domain>/manifest.json
+python3 -m json.tool custom_components/loadpilot/manifest.json
 ```
 
 `hassfest`, `ruff`, HACS validation and a `docs/ARCHITECTURE.md` are **not yet**
@@ -354,7 +337,7 @@ physical validation or compatibility claim for newer HA versions is implied.
 
 ## Known Limitations
 
-- **Draft:** final name/domain, `hassfest`, `ruff`, translations (`it`),
+- **Pre-release:** `hassfest`, `ruff`, translations (`it`),
   `repairs`, brand assets, HACS packaging are pending.
 - Device-list entry and editing use sequential forms, not `config_subentries`.
 - Aggressive settings never exceed normal thresholds/timing; if normal values
@@ -373,6 +356,15 @@ physical validation or compatibility claim for newer HA versions is implied.
 
 ## License
 
-Released under the MIT License (see `LICENSE`). **Draft:** final project name
-not decided; `LICENSE` file to be added before publishing. (Independent
+MIT licensing is planned; no license is granted until a `LICENSE` file is added. **Pre-release:** `LICENSE` file to be added before publishing. (Independent
 re-implementation; not affiliated with any hardware or appliance vendor.)
+
+
+## Next steps before the beta
+
+- Add an explicit recovery procedure/control for unconfirmed commands.
+- Validate notification targets and compatibility with the destination HA version.
+- Complete isolated acceptance tests, package validation and license before release.
+- Review banner and social-preview drafts in the local artwork workspace.
+- Publish the beta only after local verification; physical validation follows
+  from the published beta. No current live installation is implied.

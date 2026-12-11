@@ -6,7 +6,7 @@ import sys
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "custom_components" / "load_manager_draft"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "custom_components" / "loadpilot"))
 
 import core  # noqa: E402
 

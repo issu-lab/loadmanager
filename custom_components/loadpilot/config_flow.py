@@ -42,7 +42,7 @@ POWER_UNITS = {"W", "kW", "MW"}
 
 MINIMAL_SCHEMA = vol.Schema(
     {
-        vol.Required(CONF_NAME, default="Load Manager"): selector.TextSelector(),
+        vol.Required(CONF_NAME, default="loadPilot"): selector.TextSelector(),
         vol.Required(CONF_POWER_SENSOR): selector.EntitySelector(
             selector.EntitySelectorConfig(domain="sensor")
         ),
@@ -193,7 +193,7 @@ class LoadManagerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         if user_input.get("add_another"):
             return await self.async_step_device()
         data = {**self._globals, CONF_DEVICES: self._devices}
-        return self.async_create_entry(title=self._globals.get(CONF_NAME, "Load Manager"), data=data)
+        return self.async_create_entry(title=self._globals.get(CONF_NAME, "loadPilot"), data=data)
 
     # NOTE: HA has no variable-length repeating group inside one voluptuous
     # form; devices are added in immediate follow-up steps of the SAME initial
