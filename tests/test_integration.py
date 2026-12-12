@@ -47,8 +47,8 @@ async def test_setup_creates_native_entities(hass: HomeAssistant) -> None:
     registry = er.async_get(hass)
     ours = [e for e in registry.entities.values() if e.config_entry_id == entry.entry_id]
     domains = sorted(e.domain for e in ours)
-    # 5 sensors + 2 switches + 1 event
-    assert domains == ["event", "sensor", "sensor", "sensor", "sensor", "sensor", "switch", "switch"], domains
+    # 6 sensors + 2 switches + 1 event
+    assert domains == ["event", "sensor", "sensor", "sensor", "sensor", "sensor", "sensor", "switch", "switch"], domains
 
     unique_ids = {e.unique_id for e in ours}
     assert f"{entry.entry_id}_zone" in unique_ids
@@ -175,3 +175,36 @@ async def test_real_runtime_does_not_restore_using_zero_watts(hass: HomeAssistan
     assert controller.real_power == 2900
     assert calls == []
     assert controller.devices_switched_off == ["switch.simulated"]
+
+
+async def test_enum_states_countdown_and_event_reason(hass):
+    from custom_components.loadmanager.core import Event
+    from custom_components.loadmanager.sensor import ZoneSensor, LastEventSensor, DisconnectionCountdownSensor
+    from homeassistant.helpers import entity_registry as er
+    hass.states.async_set('sensor.house_power', '100', {'unit_of_measurement': 'W'})
+    entry = MockConfigEntry(domain=DOMAIN, version=2, data=dict(CONFIG))
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    c = entry.runtime_data
+    zone, last, timer = ZoneSensor(c), LastEventSensor(c), DisconnectionCountdownSensor(c)
+    c.zone = 'unavailable'
+    assert zone.native_value == 'power_unavailable'
+    assert last.native_value == 'none'
+    c.is_active = True
+    c.zone = 'yellow'
+    c.state_manager.yellow_timer = 35
+    assert timer.native_value == 65
+    c.pending_command = {'entity_id': 'switch.heater'}
+    assert timer.native_value is None
+    c.pending_command = None
+    c.event_log.add(Event(1000, 'DISTACCO', 'Heater', 1, 1500, 'yellow_threshold'))
+    c._notify_entities()
+    await hass.async_block_till_done()
+    assert last.native_value == 'shed'
+    assert last.extra_state_attributes['reason'] == 'yellow_threshold'
+    registry = er.async_get(hass)
+    entity_id = next(x.entity_id for x in registry.entities.values() if x.unique_id == f'{entry.entry_id}_events')
+    event = hass.states.get(entity_id)
+    assert event.attributes['event_type'] == 'shed'
+    assert event.attributes['reason'] == 'yellow_threshold'

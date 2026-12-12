@@ -15,23 +15,26 @@
 
 **Then, still in the initial setup, before saving — at least one load:**
 
-4. **Add load** (repeatable, add as many as needed; at least one required):
+4. **Add load** (repeatable, up to 100 loads; at least one required):
    - **name**;
    - **entity** (`switch`, `climate`, or `input_boolean`); type is read from the entity;
-   - **priority** (higher number = shed first; ties broken deterministically);
+   - **disconnection order** (1 = first; positions are normalized to 1..N);
    - **power sensor** (optional, real per-load wattage);
    - **estimated power** (optional fallback in W when no per-load sensor; for
      `climate`, optional per-mode values `heat` / `cool` / `dry` / `fan_only` /
      `auto` / `heat_cool`, with `heat` fallback. Without a positive estimate or
      observation, automatic restoration is blocked);
-   - **enabled** (a disabled load is never shed).
+   - **managed** (an excluded load is never shed; this does not command the appliance).
 
 **No advanced parameter is requested initially.** Soglie, isteresi, timer,
 ritardi, `notification_service`, ecc. stay default and are changed later.
 
 **Settings menu (`options_flow`), after setup:** advanced parameters plus a
-managed-load menu to add, edit and remove individual loads, including HVAC
-mode estimates. At least one load must remain; duplicate entities are rejected.
+managed-load overview with expanded name/order/Managed blocks. Changing a
+position moves the load and renumbers the others. Beneath the blocks, choose
+Save all changes, Add a load, or Advanced settings for the selected load.
+Advanced settings include entity, sensor and HVAC mode estimates, plus removal.
+Changes stay in the flow draft until explicitly saved; cancelling discards them. At least one load must remain; duplicate entities are rejected.
 Load-list changes are blocked while a load is shed or a command awaits feedback.
 Global-setting edits preserve the load list and other existing options.
 `reconfigure` changes name, total power sensor and contracted power, including
@@ -144,7 +147,7 @@ One device per instance. Native platforms:
 - **Modalita Aggressiva** (`<entry>_aggressive`) — aggressive mode, persistent.
 
 **Sensor** (`sensor`)
-- **Stato Carico** (`<entry>_zone`) — `green` / `yellow` / `red` / `unavailable` /
+- **Stato Carico** (`<entry>_zone`) — `green` / `yellow` / `red` / `power_unavailable` /
   `startup` / `off`; attributes: `yellow_timer`, `red_timer`, `yellow_threshold`,
   `red_threshold`, `hysteresis`, `system_status`, `yellow_zone`, `mode`, `aggressive`.
 - **Potenza Reale** (`<entry>_real_power`, `device_class=power`, W, `measurement`) —
@@ -152,12 +155,19 @@ One device per instance. Native platforms:
 - **Potenza Media Mobile** (`<entry>_average_power`, `device_class=power`, W, `measurement`) —
   normalized moving average used for decisions.
 - **Carichi Distaccati** (`<entry>_shed_devices`) — count + list of shed entities/devices.
-- **Registro Eventi** (`<entry>_last_event`) — formatted latest events + `events` attribute
-  (latest 5 shed/restoration events).
+- **Ultimo evento carichi** (`<entry>_last_event`) — translated enum `none`,
+  `shed`, `restored`; attributes `device`, `disconnection_order`, `timestamp`,
+  `reason`, and structured `events` (latest five records). This replaces the
+  former multiline sensor text. Raw event identifiers remain stable.
+- **Attesa soglia di distacco** (`<entry>_disconnection_countdown`) — remaining
+  threshold time in seconds, unknown outside a threshold countdown or while a
+  command awaits confirmation. Inter-load delay and device feedback may add time.
 
 **Event** (`event`)
 - **Eventi Carichi** (`<entry>_events`) — native event `shed` / `restored`
-  (`device`, `priority`, `power`). No MQTT.
+  (`device`, `priority`, `power`, `reason`). No MQTT. Names, status and event
+labels are Italian for Italian UI users, otherwise English fallback. Entity
+unique IDs are unchanged; newly created entity IDs follow translated names.
 
 ---
 
@@ -213,3 +223,20 @@ undo confirmed load accounting. No outbound notification is sent during setup.
 
 No reset/recovery action sends a command to a device. Entity feedback is not
 independent physical proof; check the device before acknowledging.
+
+
+## Upgrade to the new disconnection order
+
+Version 0.1.0b3 uses config-entry version 2. Old numeric priorities are sorted
+ascending and renumbered 1..N, including excluded loads. This intentionally
+changes the beta's old highest-number-first behavior: inspect the order with
+the master off before resuming management. Global settings, persistent queue,
+saved climate modes and entity unique IDs remain intact. Historical events keep
+their original numeric values; do not reinterpret them as the new order.
+
+New event reasons are `red_threshold`, `yellow_threshold`, `power_available`;
+older records without a reason show `unspecified`. Translation is applied by
+the frontend to the latest-event state and its individual attributes, not to
+arbitrary text inside the raw history list. The runtime diagnostic zone remains
+`unavailable` for missing power; its display sensor now exposes the translatable
+`power_unavailable` value instead of Home Assistant's reserved unavailable state.

@@ -16,6 +16,7 @@ import voluptuous as vol
 
 from homeassistant import config_entries
 from homeassistant.const import CONF_NAME
+from homeassistant.data_entry_flow import section
 from homeassistant.helpers import selector
 
 from .const import (
@@ -35,6 +36,8 @@ from .const import (
     DEFAULTS,
     DOMAIN,
 )
+
+MAX_LOADS = 100
 
 POWER_UNITS = {"W", "kW", "MW"}
 
@@ -97,7 +100,7 @@ DEVICE_SCHEMA = vol.Schema(
         vol.Required("entity_id"): selector.EntitySelector(
             selector.EntitySelectorConfig(domain=["switch", "climate", "input_boolean"])
         ),
-        vol.Required("priority", default=0): _number(0, 1, None, 100),
+        vol.Required("priority", default=1): _number(1, 1, None, MAX_LOADS),
         vol.Optional("power_sensor"): _power_entity_selector(),
         vol.Optional("estimated_power", default=0): _number(0, 10, "W"),
         vol.Optional("enabled", default=True): selector.BooleanSelector(),
@@ -146,6 +149,10 @@ def _device_data(data):
 
 
 def _device_errors(hass, data, devices, editing=None):
+    if not data.get("name", "").strip():
+        return {"name": "empty_name"}
+    if not float(data.get("priority", 1)).is_integer():
+        return {"priority": "invalid_order"}
     entity_id = data["entity_id"]
     if any(d["entity_id"] == entity_id and d["entity_id"] != editing for d in devices):
         return {"entity_id": "duplicate_device"}
@@ -156,10 +163,22 @@ def _device_errors(hass, data, devices, editing=None):
     return {}
 
 
+def ordered_loads(devices):
+    """Normalize saved priorities to consecutive positions, including excluded loads."""
+    return [{**d, "priority": i} for i, d in enumerate(
+        sorted(devices, key=lambda d: d.get("priority", 0)), 1)]
+
+
+def insert_load(devices, load, position):
+    devices = [d for d in devices if d["entity_id"] != load["entity_id"]]
+    devices.insert(max(0, min(int(position) - 1, len(devices))), load)
+    return [{**d, "priority": i} for i, d in enumerate(devices, 1)]
+
+
 class loadManagerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """Handle a config flow. Single instance."""
 
-    VERSION = 1
+    VERSION = 2
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None):
         # block a second instance
@@ -175,9 +194,11 @@ class loadManagerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     async def async_step_device(self, user_input: dict[str, Any] | None = None):
         """Add a managed load. Required as part of initial setup (not deferred to options)."""
+        if len(self._devices) >= MAX_LOADS:
+            return self.async_abort(reason="too_many_loads")
         errors = _device_errors(self.hass, user_input, self._devices) if user_input is not None else {}
         if user_input is not None and not errors:
-            self._devices.append(_device_data(user_input))
+            self._devices = insert_load(self._devices, _device_data(user_input), user_input["priority"])
             return await self.async_step_add_another()
         return self.async_show_form(step_id="device", data_schema=DEVICE_SCHEMA, errors=errors)
 
@@ -244,52 +265,112 @@ class loadManagerOptionsFlow(config_entries.OptionsFlow):
         return self.async_show_form(step_id="advanced",
             data_schema=self.add_suggested_values_to_schema(ADVANCED_SCHEMA, current), errors=errors)
 
+    def _draft_loads(self):
+        if not hasattr(self, "_draft"):
+            self._draft = ordered_loads(self._current()[CONF_DEVICES])
+        return self._draft
+
     async def async_step_devices(self, user_input=None):
         if self._loads_busy():
             return self.async_abort(reason="loads_busy")
-        return self.async_show_menu(step_id="devices",
-            menu_options=["add_device", "choose_device", "remove_device"])
+        devices = self._draft_loads()
+        errors = {}
+        if user_input is not None:
+            edited = []
+            moves = []
+            for i, d in enumerate(devices, 1):
+                values = user_input[f"load_{i}"]
+                error = ("empty_name" if not values["name"].strip() else
+                         "invalid_order" if not float(values["priority"]).is_integer() else None)
+                if error:
+                    return self.async_show_form(step_id="devices",
+                        data_schema=self.cur_step["data_schema"], errors={"base": error},
+                        description_placeholders={f"load_{n}": d["name"] for n, d in enumerate(devices, 1)})
+                edited.append({**d, "name": values["name"], "enabled": values["enabled"]})
+                position = int(values["priority"])
+                if position != i:
+                    moves.append((d["entity_id"], position))
+            # Apply explicit moves in original row order, then renumber once.
+            for entity_id, position in moves:
+                load = next(d for d in edited if d["entity_id"] == entity_id)
+                edited.remove(load)
+                edited.insert(position - 1, load)
+            self._draft = [{**d, "priority": i} for i, d in enumerate(edited, 1)]
+            action = user_input.get("action", "save")
+            if action == "add":
+                return await self.async_step_add_device()
+            if action == "advanced":
+                editing = user_input.get("advanced_device", "none")
+                if editing != "none":
+                    self._editing = editing
+                    return await self.async_step_edit_device()
+                errors = {"base": "choose_load"}
+            else:
+                # Refuse overwriting a concurrent editor or an external configuration change.
+                if self._current()[CONF_DEVICES] != self._draft_original:
+                    return self.async_abort(reason="configuration_changed")
+                return self.async_create_entry(data={**self.config_entry.options, CONF_DEVICES: self._draft})
+            devices = self._draft
+        else:
+            if not hasattr(self, "_draft_original"):
+                from copy import deepcopy
+                self._draft_original = deepcopy(self._current()[CONF_DEVICES])
+        fields = {}
+        placeholders = {}
+        for i, d in enumerate(devices, 1):
+            key = f"load_{i}"
+            placeholders[key] = d["name"]
+            fields[vol.Required(key)] = section(vol.Schema({
+                vol.Required("name", default=d["name"]): selector.TextSelector(),
+                vol.Required("priority", default=i): _number(1, 1, None, len(devices)),
+                vol.Required("enabled", default=d.get("enabled", True)): selector.BooleanSelector(),
+            }), {"collapsed": False})
+        fields[vol.Required("action", default="save")] = selector.SelectSelector({
+            "options": ["save", "add", "advanced"], "translation_key": "load_action"})
+        fields[vol.Optional("advanced_device", default="none")] = selector.SelectSelector({
+            "options": [{"value": "none", "label": "—"}] + [
+                {"value": d["entity_id"], "label": f'{d["priority"]} · {d["name"]}'} for d in devices]})
+        return self.async_show_form(step_id="devices", data_schema=vol.Schema(fields),
+            errors=errors, description_placeholders=placeholders)
 
     async def async_step_add_device(self, user_input=None):
+        if len(self._draft_loads()) >= MAX_LOADS:
+            return self.async_abort(reason="too_many_loads")
         self._editing = None
         return await self.async_step_edit_device(user_input)
-
-    async def async_step_choose_device(self, user_input=None):
-        if user_input is not None:
-            self._editing = user_input["entity_id"]
-            return await self.async_step_edit_device()
-        return self._choose_form("choose_device")
-
-    def _choose_form(self, step):
-        devices = self._current()[CONF_DEVICES]
-        return self.async_show_form(step_id=step, data_schema=vol.Schema({
-            vol.Required("entity_id"): vol.In({d["entity_id"]: d["name"] for d in devices})}))
 
     async def async_step_edit_device(self, user_input=None):
         if self._loads_busy():
             return self.async_abort(reason="loads_busy")
-        devices = list(self._current()[CONF_DEVICES])
+        devices = self._draft_loads()
         editing = getattr(self, "_editing", None)
         existing = next((d for d in devices if d["entity_id"] == editing), {})
         errors = {}
         if user_input is not None:
-            errors = _device_errors(self.hass, user_input, devices, editing)
-            if not errors:
-                devices = [d for d in devices if d["entity_id"] != editing]
-                devices.append(_device_data(user_input))
-                return self.async_create_entry(data={**self.config_entry.options, CONF_DEVICES: devices})
+            if user_input.get("remove"):
+                if len(devices) == 1:
+                    errors = {"base": "last_device"}
+                else:
+                    self._draft = ordered_loads([d for d in devices if d["entity_id"] != editing])
+                    return await self.async_step_devices()
+            else:
+                merged = {**_device_form(existing), **user_input}
+                errors = _device_errors(self.hass, merged, devices, editing)
+                if not errors:
+                    load = _device_data(merged)
+                    load.pop("remove", None)
+                    remaining = [d for d in devices if d["entity_id"] != editing]
+                    self._draft = insert_load(remaining, load, merged.get("priority", len(devices) + 1))
+                    return await self.async_step_devices()
+        schema = DEVICE_SCHEMA if editing is None else vol.Schema({
+            key: value for key, value in DEVICE_SCHEMA.schema.items()
+            if str(key) not in {"priority", "enabled"}
+        })
+        if editing is not None:
+            schema = schema.extend({vol.Optional("remove", default=False): selector.BooleanSelector()})
+        defaults = _device_form(existing) if existing else {"priority": len(devices) + 1}
         return self.async_show_form(step_id="edit_device", data_schema=self.add_suggested_values_to_schema(
-            DEVICE_SCHEMA, _device_form(existing)), errors=errors)
-
-    async def async_step_remove_device(self, user_input=None):
-        if self._loads_busy():
-            return self.async_abort(reason="loads_busy")
-        if user_input is not None:
-            devices = [d for d in self._current()[CONF_DEVICES] if d["entity_id"] != user_input["entity_id"]]
-            if not devices:
-                return self.async_abort(reason="last_device")
-            return self.async_create_entry(data={**self.config_entry.options, CONF_DEVICES: devices})
-        return self._choose_form("remove_device")
+            schema, defaults), errors=errors)
 
 
     async def async_step_recovery(self, user_input=None):

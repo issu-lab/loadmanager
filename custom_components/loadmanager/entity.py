@@ -16,7 +16,7 @@ class LoadManagerEntity(Entity):
     def __init__(self, controller, key: str, name: str) -> None:
         self._controller = controller
         self._attr_unique_id = f"{controller.entry_id}_{key}"
-        self._attr_name = name
+        self._attr_translation_key = key
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, controller.entry_id)},
             name="loadManager",  # application identity

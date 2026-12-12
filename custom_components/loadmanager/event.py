@@ -44,6 +44,7 @@ class LoadManagerEvent(LoadManagerEntity, EventEntity):
                 "device": latest.device,
                 "priority": latest.priority,
                 "power": latest.power,
+                "reason": latest.reason,
             },
         )
         self.async_write_ha_state()

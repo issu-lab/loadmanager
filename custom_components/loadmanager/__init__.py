@@ -45,3 +45,17 @@ async def async_unload_entry(hass: HomeAssistant, entry: LoadManagerConfigEntry)
 async def _async_reload_entry(hass: HomeAssistant, entry: LoadManagerConfigEntry) -> None:
     """Reload entry when options change."""
     await hass.config_entries.async_reload(entry.entry_id)
+
+
+async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Adopt ascending consecutive order once, retaining settings and identities."""
+    if entry.version > 2:
+        return False
+    if entry.version == 1:
+        from .config_flow import ordered_loads
+        data, options = dict(entry.data), dict(entry.options)
+        for values in (data, options):
+            if "devices" in values:
+                values["devices"] = ordered_loads(values["devices"])
+        hass.config_entries.async_update_entry(entry, data=data, options=options, version=2)
+    return True

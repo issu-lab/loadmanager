@@ -20,36 +20,40 @@
         }
       },
       "device": {
-        "title": "Aggiungi carico",
+        "title": "Add load",
         "data": {
-          "name": "Nome",
-          "entity_id": "Entità (switch / climate / input_boolean)",
-          "priority": "Priorità (più alto = staccato prima)",
-          "power_sensor": "Sensore potenza del carico (opzionale)",
-          "estimated_power": "Potenza stimata in W (se manca sensore)",
-          "enabled": "Abilitato",
+          "name": "Name",
+          "entity_id": "Command entity",
+          "priority": "Disconnection order (1 = first)",
+          "power_sensor": "Load power sensor (optional)",
+          "estimated_power": "Estimated power (W)",
+          "enabled": "Managed",
           "power_heat": "Estimated power — heat (W, climate only)",
           "power_cool": "Estimated power — cool (W, climate only)",
           "power_dry": "Estimated power — dry (W, climate only)",
           "power_fan_only": "Estimated power — fan_only (W, climate only)",
           "power_auto": "Estimated power — auto (W, climate only)",
-          "power_heat_cool": "Estimated power — heat_cool (W, climate only)"
+          "power_heat_cool": "Estimated power — heat_cool (W, climate only)",
+          "remove": "Remove this load"
         }
       },
       "add_another": {
-        "title": "Altro carico?",
+        "title": "Another load?",
         "data": {
-          "add_another": "Aggiungere un altro carico?"
+          "add_another": "Add another load"
         }
       }
     },
     "error": {
       "invalid_power_sensor": "Choose a power sensor with a W, kW or MW unit.",
       "invalid_settings": "Contracted power must be positive and the red factor greater than the yellow factor.",
-      "duplicate_device": "This entity is already configured."
+      "duplicate_device": "This entity is already configured.",
+      "empty_name": "Enter a load name.",
+      "invalid_order": "Disconnection order must be a whole number."
     },
     "abort": {
-      "already_configured": "Only one instance is supported."
+      "already_configured": "Only one instance is supported.",
+      "too_many_loads": "A maximum of 100 loads is supported."
     }
   },
   "options": {
@@ -82,45 +86,836 @@
       },
       "devices": {
         "title": "Managed loads",
-        "menu_options": {
-          "add_device": "Add load",
-          "choose_device": "Edit load",
-          "remove_device": "Remove load"
-        }
-      },
-      "choose_device": {
-        "title": "Choose a load to edit",
+        "description": "1 is disconnected first. Restoration follows reverse actual disconnection order when power permits. Managed only enables automatic management; it does not switch the appliance. Changes are drafts until Save. Change one position at a time; multiple moves are applied in displayed row order.",
+        "submit": "Apply",
         "data": {
-          "entity_id": "Load"
-        }
-      },
-      "remove_device": {
-        "title": "Remove a load",
-        "description": "The selected load will no longer be managed.",
-        "data": {
-          "entity_id": "Load"
+          "action": "Next action",
+          "advanced_device": "Load for advanced settings"
+        },
+        "sections": {
+          "load_1": {
+            "name": "{load_1}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_2": {
+            "name": "{load_2}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_3": {
+            "name": "{load_3}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_4": {
+            "name": "{load_4}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_5": {
+            "name": "{load_5}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_6": {
+            "name": "{load_6}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_7": {
+            "name": "{load_7}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_8": {
+            "name": "{load_8}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_9": {
+            "name": "{load_9}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_10": {
+            "name": "{load_10}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_11": {
+            "name": "{load_11}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_12": {
+            "name": "{load_12}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_13": {
+            "name": "{load_13}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_14": {
+            "name": "{load_14}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_15": {
+            "name": "{load_15}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_16": {
+            "name": "{load_16}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_17": {
+            "name": "{load_17}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_18": {
+            "name": "{load_18}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_19": {
+            "name": "{load_19}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_20": {
+            "name": "{load_20}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_21": {
+            "name": "{load_21}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_22": {
+            "name": "{load_22}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_23": {
+            "name": "{load_23}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_24": {
+            "name": "{load_24}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_25": {
+            "name": "{load_25}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_26": {
+            "name": "{load_26}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_27": {
+            "name": "{load_27}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_28": {
+            "name": "{load_28}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_29": {
+            "name": "{load_29}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_30": {
+            "name": "{load_30}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_31": {
+            "name": "{load_31}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_32": {
+            "name": "{load_32}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_33": {
+            "name": "{load_33}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_34": {
+            "name": "{load_34}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_35": {
+            "name": "{load_35}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_36": {
+            "name": "{load_36}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_37": {
+            "name": "{load_37}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_38": {
+            "name": "{load_38}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_39": {
+            "name": "{load_39}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_40": {
+            "name": "{load_40}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_41": {
+            "name": "{load_41}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_42": {
+            "name": "{load_42}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_43": {
+            "name": "{load_43}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_44": {
+            "name": "{load_44}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_45": {
+            "name": "{load_45}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_46": {
+            "name": "{load_46}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_47": {
+            "name": "{load_47}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_48": {
+            "name": "{load_48}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_49": {
+            "name": "{load_49}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_50": {
+            "name": "{load_50}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_51": {
+            "name": "{load_51}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_52": {
+            "name": "{load_52}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_53": {
+            "name": "{load_53}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_54": {
+            "name": "{load_54}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_55": {
+            "name": "{load_55}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_56": {
+            "name": "{load_56}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_57": {
+            "name": "{load_57}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_58": {
+            "name": "{load_58}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_59": {
+            "name": "{load_59}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_60": {
+            "name": "{load_60}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_61": {
+            "name": "{load_61}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_62": {
+            "name": "{load_62}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_63": {
+            "name": "{load_63}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_64": {
+            "name": "{load_64}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_65": {
+            "name": "{load_65}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_66": {
+            "name": "{load_66}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_67": {
+            "name": "{load_67}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_68": {
+            "name": "{load_68}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_69": {
+            "name": "{load_69}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_70": {
+            "name": "{load_70}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_71": {
+            "name": "{load_71}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_72": {
+            "name": "{load_72}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_73": {
+            "name": "{load_73}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_74": {
+            "name": "{load_74}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_75": {
+            "name": "{load_75}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_76": {
+            "name": "{load_76}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_77": {
+            "name": "{load_77}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_78": {
+            "name": "{load_78}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_79": {
+            "name": "{load_79}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_80": {
+            "name": "{load_80}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_81": {
+            "name": "{load_81}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_82": {
+            "name": "{load_82}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_83": {
+            "name": "{load_83}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_84": {
+            "name": "{load_84}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_85": {
+            "name": "{load_85}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_86": {
+            "name": "{load_86}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_87": {
+            "name": "{load_87}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_88": {
+            "name": "{load_88}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_89": {
+            "name": "{load_89}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_90": {
+            "name": "{load_90}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_91": {
+            "name": "{load_91}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_92": {
+            "name": "{load_92}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_93": {
+            "name": "{load_93}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_94": {
+            "name": "{load_94}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_95": {
+            "name": "{load_95}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_96": {
+            "name": "{load_96}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_97": {
+            "name": "{load_97}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_98": {
+            "name": "{load_98}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_99": {
+            "name": "{load_99}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          },
+          "load_100": {
+            "name": "{load_100}",
+            "data": {
+              "name": "Name",
+              "priority": "Disconnection order (1 = first)",
+              "enabled": "Managed"
+            }
+          }
         }
       },
       "edit_device": {
-        "title": "Load settings",
+        "title": "Load details",
         "data": {
-          "name": "Nome",
-          "entity_id": "Entità (switch / climate / input_boolean)",
-          "priority": "Priorità (più alto = staccato prima)",
-          "power_sensor": "Sensore potenza del carico (opzionale)",
-          "estimated_power": "Potenza stimata in W (se manca sensore)",
-          "enabled": "Abilitato",
+          "name": "Name",
+          "entity_id": "Command entity",
+          "priority": "Disconnection order (1 = first)",
+          "power_sensor": "Load power sensor (optional)",
+          "estimated_power": "Estimated power (W)",
+          "enabled": "Managed",
           "power_heat": "Estimated power — heat (W, climate only)",
           "power_cool": "Estimated power — cool (W, climate only)",
           "power_dry": "Estimated power — dry (W, climate only)",
           "power_fan_only": "Estimated power — fan_only (W, climate only)",
           "power_auto": "Estimated power — auto (W, climate only)",
-          "power_heat_cool": "Estimated power — heat_cool (W, climate only)"
+          "power_heat_cool": "Estimated power — heat_cool (W, climate only)",
+          "remove": "Remove this load"
         }
       },
       "recovery": {
         "title": "Resolve pending command",
-        "description": "Turn off Automazione Carichi first. Inspect the device and pending_command attribute. Acknowledging accepts the current entity state without sending or retrying any device command. An off load stays queued for a later controlled restoration.",
+        "description": "Turn off Automatic load management first. Inspect the device and pending_command attribute. Acknowledging accepts the current entity state without sending or retrying any device command. An off load stays queued for a later controlled restoration.",
         "data": {
           "confirm": "I inspected the device and acknowledge its current state"
         }
@@ -130,17 +925,118 @@
       "invalid_power_sensor": "Choose a power sensor with a W, kW or MW unit.",
       "invalid_settings": "Contracted power must be positive and the red factor greater than the yellow factor.",
       "duplicate_device": "This entity is already configured.",
-      "disable_first": "Turn off Automazione Carichi before acknowledging.",
+      "disable_first": "Turn off Automatic load management before acknowledging.",
       "state_unavailable": "A known device state is required. Check the device connection first.",
       "no_pending": "There is no pending command.",
-      "confirm_required": "Confirm that you inspected the device."
+      "confirm_required": "Confirm that you inspected the device.",
+      "choose_load": "Select a load for advanced settings.",
+      "last_device": "At least one load must remain configured.",
+      "empty_name": "Enter a load name.",
+      "invalid_order": "Disconnection order must be a whole number."
     },
     "abort": {
       "loads_busy": "Wait until all shed loads are restored and any pending command is confirmed before editing loads.",
       "last_device": "At least one managed load is required.",
       "no_pending": "There is no pending command.",
       "not_loaded": "The integration must be loaded.",
-      "recovery_complete": "Pending command resolved. No device command was sent. The master switch remains off."
+      "recovery_complete": "Pending command resolved. No device command was sent. The master switch remains off.",
+      "configuration_changed": "The configuration changed in another editor. Reopen settings; no draft was saved.",
+      "too_many_loads": "A maximum of 100 loads is supported."
+    }
+  },
+  "selector": {
+    "load_action": {
+      "options": {
+        "save": "Save all changes",
+        "add": "Add a load",
+        "advanced": "Advanced settings for selected load"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "zone": {
+        "name": "Load status",
+        "state": {
+          "off": "Management disabled",
+          "startup": "Initial stabilization",
+          "green": "Normal consumption",
+          "yellow": "Attention threshold exceeded",
+          "red": "High overload",
+          "power_unavailable": "Power sensor unavailable"
+        }
+      },
+      "real_power": {
+        "name": "Actual power"
+      },
+      "average_power": {
+        "name": "Average power"
+      },
+      "shed_devices": {
+        "name": "Disconnected loads"
+      },
+      "last_event": {
+        "name": "Latest load event",
+        "state": {
+          "none": "No event recorded",
+          "shed": "Load disconnected",
+          "restored": "Load restored"
+        },
+        "state_attributes": {
+          "device": {
+            "name": "Load"
+          },
+          "disconnection_order": {
+            "name": "Disconnection order"
+          },
+          "reason": {
+            "name": "Reason",
+            "state": {
+              "unspecified": "Not recorded",
+              "red_threshold": "High overload threshold exceeded",
+              "yellow_threshold": "Attention threshold exceeded",
+              "power_available": "Power available for restoration"
+            }
+          }
+        }
+      },
+      "disconnection_countdown": {
+        "name": "Threshold countdown"
+      }
+    },
+    "switch": {
+      "automation": {
+        "name": "Automatic load management"
+      },
+      "aggressive": {
+        "name": "Aggressive mode"
+      }
+    },
+    "event": {
+      "events": {
+        "name": "Load events",
+        "state_attributes": {
+          "event_type": {
+            "name": "Event type",
+            "state": {
+              "shed": "Load disconnected",
+              "restored": "Load restored"
+            }
+          },
+          "reason": {
+            "name": "Reason",
+            "state": {
+              "unspecified": "Not recorded",
+              "red_threshold": "High overload threshold exceeded",
+              "yellow_threshold": "Attention threshold exceeded",
+              "power_available": "Power available for restoration"
+            }
+          },
+          "priority": {
+            "name": "Disconnection order"
+          }
+        }
+      }
     }
   }
 }

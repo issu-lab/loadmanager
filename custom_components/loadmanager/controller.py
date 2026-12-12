@@ -320,6 +320,8 @@ class LoadManagerController:
         self.pending_command = {
             "entity_id": device.entity_id, "target": target,
             "expected_state": expected, "power": power, "requested_at": time.time(),
+            "reason": ("power_available" if target == "on" else
+                       "red_threshold" if self.zone == ZONE_RED else "yellow_threshold"),
         }
         await self._async_save_storage()
         if not self.is_active or self._stopping:
@@ -353,7 +355,8 @@ class LoadManagerController:
             self.restore_logic.clear_device_history(device.entity_id)
             event_type = "RIACCENSIONE"
         self.event_log.add(LoadManagerEvent(timestamp=now, type=event_type,
-            device=device.name, priority=device.priority, power=pending["power"]))
+            device=device.name, priority=device.priority, power=pending["power"],
+            reason=pending.get("reason", "unspecified")))
         self.pending_command = None
         await self._async_save_storage()
         await self._notify("Gestione Carichi", f"{event_type}: {device.name} (stato entità confermato)")

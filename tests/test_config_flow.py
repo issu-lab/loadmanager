@@ -50,31 +50,44 @@ async def test_setup_rejects_non_power_sensor_and_duplicate_load(hass):
     assert result["errors"] == {"entity_id": "duplicate_device"}
 
 
-async def test_options_edit_load_preserves_settings(hass):
-    states(hass)
-    e = entry(hass, {"contracted_power": 4000, "timer_red_seconds": 15})
+def overview_input(result, **changes):
+    schema = result["data_schema"]
+    values = schema({str(k): {} for k in schema.schema if str(k).startswith("load_")})
+    values.update(changes)
+    return values
+
+
+async def overview(hass, e):
     result = await hass.config_entries.options.async_init(e.entry_id)
-    assert result["type"] == "menu"
-    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "devices"})
-    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "choose_device"})
-    result = await hass.config_entries.options.async_configure(result["flow_id"], {"entity_id": "switch.heater"})
-    result = await hass.config_entries.options.async_configure(result["flow_id"], {**LOAD, "priority": 10})
+    return await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "devices"})
+
+
+async def test_options_overview_reorders_and_preserves_settings(hass):
+    states(hass)
+    other = {**LOAD, "entity_id": "switch.other", "name": "Other", "priority": 9}
+    e = entry(hass, {"contracted_power": 4000, "timer_red_seconds": 15, "devices": [LOAD, other]})
+    result = await overview(hass, e)
+    values = overview_input(result)
+    values["load_2"].update(priority=1, enabled=False, name="Backup")
+    result = await hass.config_entries.options.async_configure(result["flow_id"], values)
     assert result["type"] == "create_entry"
     assert e.options["contracted_power"] == 4000
     assert e.options["timer_red_seconds"] == 15
-    assert e.options["devices"][0]["priority"] == 10
+    assert [(d["name"], d["priority"], d["enabled"]) for d in e.options["devices"]] == [
+        ("Backup", 1, False), ("Heater", 2, True)]
 
 
-async def test_add_climate_mode_estimates(hass):
+async def test_add_climate_mode_estimates_stays_draft_until_save(hass):
     states(hass)
     e = entry(hass)
-    result = await hass.config_entries.options.async_init(e.entry_id)
-    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "devices"})
-    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "add_device"})
+    result = await overview(hass, e)
+    result = await hass.config_entries.options.async_configure(result["flow_id"], overview_input(result, action="add"))
     result = await hass.config_entries.options.async_configure(result["flow_id"],
         {"name": "Room", "entity_id": "climate.room", "priority": 2,
          "estimated_power": 900, "power_cool": 1200, "power_dry": 400})
-    assert result["type"] == "create_entry"
+    assert result["step_id"] == "devices"
+    assert "devices" not in e.options
+    result = await hass.config_entries.options.async_configure(result["flow_id"], overview_input(result))
     assert e.options["devices"][1]["estimated_power"] == {"heat": 900, "cool": 1200, "dry": 400}
 
 
@@ -94,11 +107,11 @@ async def test_advanced_keeps_loads_and_rejects_reversed_thresholds(hass):
 async def test_remove_last_load_is_blocked(hass):
     states(hass)
     e = entry(hass)
-    result = await hass.config_entries.options.async_init(e.entry_id)
-    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "devices"})
-    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "remove_device"})
-    result = await hass.config_entries.options.async_configure(result["flow_id"], {"entity_id": "switch.heater"})
-    assert result["reason"] == "last_device"
+    result = await overview(hass, e)
+    result = await hass.config_entries.options.async_configure(result["flow_id"],
+        overview_input(result, action="advanced", advanced_device="switch.heater"))
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"name": "Heater", "entity_id": "switch.heater", "remove": True})
+    assert result["errors"] == {"base": "last_device"}
     assert len(e.data["devices"]) == 1
 
 
@@ -128,13 +141,39 @@ async def test_reconfigure_overrides_old_options(hass):
 async def test_remove_one_of_two_loads_preserves_advanced_settings(hass):
     states(hass)
     e = entry(hass, {"timer_red_seconds": 20, "devices": [LOAD, {**LOAD, "entity_id": "switch.other", "name": "Other"}]})
-    result = await hass.config_entries.options.async_init(e.entry_id)
-    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "devices"})
-    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "remove_device"})
-    result = await hass.config_entries.options.async_configure(result["flow_id"], {"entity_id": "switch.other"})
+    result = await overview(hass, e)
+    result = await hass.config_entries.options.async_configure(result["flow_id"],
+        overview_input(result, action="advanced", advanced_device="switch.other"))
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"name": "Other", "entity_id": "switch.other", "remove": True})
+    result = await hass.config_entries.options.async_configure(result["flow_id"], overview_input(result))
     assert result["type"] == "create_entry"
-    assert e.options["devices"] == [LOAD]
+    assert e.options["devices"] == [{**LOAD, "priority": 1}]
     assert e.options["timer_red_seconds"] == 20
+
+
+async def test_concurrent_editor_cannot_overwrite_saved_loads(hass):
+    states(hass)
+    e = entry(hass)
+    first = await overview(hass, e)
+    second = await overview(hass, e)
+    values = overview_input(first)
+    values["load_1"]["enabled"] = False
+    await hass.config_entries.options.async_configure(first["flow_id"], values)
+    result = await hass.config_entries.options.async_configure(second["flow_id"], overview_input(second))
+    assert result["reason"] == "configuration_changed"
+    assert e.options["devices"][0]["enabled"] is False
+
+
+async def test_migration_adopts_new_order_once_without_losing_options(hass):
+    from custom_components.loadmanager import async_migrate_entry
+    states(hass)
+    e = entry(hass, {"devices": [{**LOAD, "priority": 4}, {**LOAD, "entity_id": "switch.other", "priority": 1}], "contracted_power": 2500})
+    assert await async_migrate_entry(hass, e)
+    assert e.version == 2
+    assert [(d["entity_id"], d["priority"]) for d in e.options["devices"]] == [("switch.other", 1), ("switch.heater", 2)]
+    assert e.options["contracted_power"] == 2500
+    assert await async_migrate_entry(hass, e)
+    assert e.options["devices"][0]["entity_id"] == "switch.other"
 
 
 async def test_recovery_flow_requires_confirmation_and_master_off(hass):
@@ -157,3 +196,57 @@ async def test_recovery_flow_requires_confirmation_and_master_off(hass):
     assert c.pending_command is None
     assert c.is_active is False
     assert c.event_log.events == []
+
+async def test_overview_rejects_empty_names_and_busy_save(hass):
+    states(hass)
+    e = entry(hass)
+    result = await overview(hass, e)
+    values = overview_input(result)
+    values['load_1']['name'] = '  '
+    result = await hass.config_entries.options.async_configure(result['flow_id'], values)
+    assert result['errors'] == {'base': 'empty_name'}
+    e.runtime_data = SimpleNamespace(pending_command=None, devices_switched_off=['switch.heater'])
+    result = await hass.config_entries.options.async_configure(result['flow_id'], overview_input(result))
+    assert result['reason'] == 'loads_busy'
+
+
+async def test_translations_load_for_native_entities_and_overview_sections(hass):
+    from homeassistant.helpers.translation import async_get_translations
+    states(hass)
+    e = entry(hass)
+    assert await hass.config_entries.async_setup(e.entry_id)
+    await hass.async_block_till_done()
+    it = await async_get_translations(hass, 'it', 'entity', {DOMAIN})
+    en = await async_get_translations(hass, 'en', 'entity', {DOMAIN})
+    assert it['component.loadmanager.entity.sensor.zone.state.green'] == 'Consumo regolare'
+    assert en['component.loadmanager.entity.sensor.zone.state.green'] == 'Normal consumption'
+    assert it['component.loadmanager.entity.event.events.state_attributes.event_type.state.shed'] == 'Carico distaccato'
+    assert en['component.loadmanager.entity.sensor.last_event.state.restored'] == 'Load restored'
+    options = await async_get_translations(hass, 'it', 'options', {DOMAIN})
+    assert options['component.loadmanager.options.step.devices.sections.load_1.data.enabled'] == 'Gestito'
+    assert options['component.loadmanager.options.step.devices.sections.load_100.name'] == '{load_100}'
+
+
+async def test_advanced_entity_replacement_does_not_duplicate_load(hass):
+    states(hass)
+    e = entry(hass)
+    result = await overview(hass, e)
+    result = await hass.config_entries.options.async_configure(result['flow_id'],
+        overview_input(result, action='advanced', advanced_device='switch.heater'))
+    result = await hass.config_entries.options.async_configure(result['flow_id'],
+        {'name': 'Replacement', 'entity_id': 'switch.other', 'estimated_power': 2000})
+    result = await hass.config_entries.options.async_configure(result['flow_id'], overview_input(result))
+    assert len(e.options['devices']) == 1
+    assert e.options['devices'][0]['entity_id'] == 'switch.other'
+    assert e.options['devices'][0]['priority'] == 1
+
+
+async def test_fractional_order_is_rejected_without_saving(hass):
+    states(hass)
+    e = entry(hass, {'devices': [LOAD, {**LOAD, 'entity_id': 'switch.other', 'priority': 9}]})
+    result = await overview(hass, e)
+    values = overview_input(result)
+    values['load_1']['priority'] = 1.5
+    result = await hass.config_entries.options.async_configure(result['flow_id'], values)
+    assert result['errors'] == {'base': 'invalid_order'}
+    assert e.options['devices'][0]['priority'] == 5

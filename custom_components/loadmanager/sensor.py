@@ -7,7 +7,7 @@ from homeassistant.const import UnitOfPower
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .core import ZONE_YELLOW
+from .core import ZONE_YELLOW, ZONE_RED
 from .entity import LoadManagerEntity
 
 
@@ -20,6 +20,7 @@ async def async_setup_entry(hass: HomeAssistant, entry, async_add_entities: AddE
             AveragePowerSensor(controller),
             ShedDevicesSensor(controller),
             LastEventSensor(controller),
+            DisconnectionCountdownSensor(controller),
         ]
     )
 
@@ -28,13 +29,15 @@ class ZoneSensor(LoadManagerEntity, SensorEntity):
     """Current zone: green / yellow / red / unavailable / startup / off."""
 
     _attr_icon = "mdi:traffic-light"
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = ["off", "startup", "green", "yellow", "red", "power_unavailable"]
 
     def __init__(self, controller) -> None:
         super().__init__(controller, "zone", "Stato Carico")
 
     @property
     def native_value(self) -> str | None:
-        return self._controller.zone
+        return "power_unavailable" if self._controller.zone == "unavailable" else self._controller.zone
 
     @property
     def extra_state_attributes(self) -> dict:
@@ -109,12 +112,44 @@ class LastEventSensor(LoadManagerEntity, SensorEntity):
     def __init__(self, controller) -> None:
         super().__init__(controller, "last_event", "Registro Eventi")
 
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = ["none", "shed", "restored"]
+
     @property
     def native_value(self) -> str:
-        text = self._controller.event_log.formatted()
-        # HA sensor states are limited to 255 chars
-        return text if len(text) <= 255 else text[:252] + "..."
+        events = self._controller.event_log.events
+        if not events:
+            return "none"
+        return "shed" if events[0].type == "DISTACCO" else "restored"
 
     @property
     def extra_state_attributes(self) -> dict:
-        return {"events": self._controller.event_log.as_list()}
+        events = self._controller.event_log.events
+        latest = events[0] if events else None
+        return {"events": self._controller.event_log.as_list(),
+                "device": latest.device if latest else None,
+                "disconnection_order": latest.priority if latest else None,
+                "timestamp": latest.timestamp if latest else None,
+                "reason": latest.reason if latest else "unspecified"}
+
+
+class DisconnectionCountdownSensor(LoadManagerEntity, SensorEntity):
+    """Remaining threshold persistence time, not a promise of a device command."""
+
+    _attr_native_unit_of_measurement = "s"
+    _attr_icon = "mdi:timer-sand"
+
+    def __init__(self, controller) -> None:
+        super().__init__(controller, "disconnection_countdown", "Disconnection countdown")
+
+    @property
+    def native_value(self) -> float | None:
+        c = self._controller
+        if not c.is_active or c.pending_command:
+            return None
+        sm = c.state_manager
+        if c.zone == ZONE_RED:
+            return max(0, sm.timer_red_seconds - sm.red_timer)
+        if c.zone == ZONE_YELLOW:
+            return max(0, sm.timer_yellow_seconds - sm.yellow_timer)
+        return None

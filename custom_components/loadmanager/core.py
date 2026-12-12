@@ -234,9 +234,9 @@ def select_next_to_switch_off(
     already_switched_off_ids: Iterable[str],
     is_device_on: Callable[[Device], bool],
 ) -> Device | None:
-    """Next powered-on device, priority descending (10 sheds before 1)."""
+    """Next powered-on device, ascending disconnection order (1 sheds first)."""
     off_ids = set(already_switched_off_ids)
-    ordered = sorted((d for d in devices if d.enabled), key=lambda d: d.priority, reverse=True)
+    ordered = sorted((d for d in devices if d.enabled), key=lambda d: d.priority)
     for device in ordered:
         if device.entity_id in off_ids:
             continue
@@ -341,6 +341,7 @@ class Event:
     device: str
     priority: int
     power: float
+    reason: str = "unspecified"
 
 
 class EventLog:
@@ -371,6 +372,7 @@ class EventLog:
                 "device": e.device,
                 "priority": e.priority,
                 "power": e.power,
+                "reason": e.reason,
             }
             for e in self.events
         ]
@@ -383,6 +385,7 @@ class EventLog:
                 device=str(item.get("device", "")),
                 priority=int(item.get("priority", 0)),
                 power=float(item.get("power", 0.0)),
+                reason=str(item.get("reason", "unspecified")),
             )
             for item in data[: self.max_events]
         ]

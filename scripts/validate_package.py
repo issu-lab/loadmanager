@@ -16,7 +16,7 @@ def validate() -> None:
     manifest = json.loads((component / "manifest.json").read_text())
     assert list(manifest) == ["domain", "name", *sorted(set(manifest) - {"domain", "name"})]
     assert manifest["domain"] == "loadmanager" and manifest["name"] == "loadManager"
-    assert manifest["version"] == (ROOT / "VERSION").read_text().strip() == "0.1.0b2"
+    assert manifest["version"] == (ROOT / "VERSION").read_text().strip() == "0.1.0b3"
     assert manifest["documentation"] == "https://github.com/issu-lab/loadmanager"
     assert manifest["codeowners"] == ["@issu-lab"]
     assert manifest["requirements"] == [] and manifest["config_flow"]

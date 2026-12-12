@@ -31,7 +31,7 @@ and entities.
 | Recommended for production | No |
 | Setup difficulty | 🟡 Intermediate; requires conservative device estimates and supervised testing |
 | Documentation | README and configuration reference |
-| Current version | `0.1.0b2` / GitHub tag `v0.1.0b2` |
+| Next beta | `0.1.0b3` — prepared locally; not published or installed |
 | Home Assistant | Minimum packaged version `2026.2.3`; automated runtime tests on that version |
 | Instances | One per Home Assistant |
 
@@ -67,8 +67,7 @@ with independent configuration and stored state.
 A periodic controller reads the total power sensor. Yellow decisions use the
 moving average; red decisions use instantaneous normalized consumption. Export
 remains visible as a negative reading but counts as zero for control decisions.
-After startup stabilization and a persistence timer, the highest-priority active
-load is requested off. State and events are updated only after entity feedback.
+After startup stabilization and a persistence timer, the active load with the lowest disconnection-order number is requested off. State and events are updated only after entity feedback.
 
 Restoration checks the most recently shed load first. It requires a backoff,
 available power for the expected load, and a continuous final delay. Both present
@@ -78,7 +77,35 @@ never treated as its expected running power.
 No compatible/available power reading means no switching. An unconfirmed request
 blocks further commands until feedback or explicit, supervised recovery.
 
+The supervised physical trials above apply to beta `0.1.0b2`. The new editor,
+ordering convention and translated entities in `0.1.0b3` still require live UI
+and device acceptance after local verification.
+
+## Load editor and language
+
+Managed loads are displayed in expanded blocks with name, disconnection order
+and **Managed** enabled state. Order **1 is disconnected first**; changing a
+position moves the load and renumbers all configured loads, including excluded
+ones. Details, adding and removal return to the overview. Choose **Save all
+changes** and apply to commit the whole draft; closing the dialog discards it.
+The native form uses action selectors beneath the overview, not a custom table.
+Up to 100 loads are supported. Pending commands or shed loads block editing.
+
+Entity names, status labels and event labels follow the user's Home Assistant
+language: Italian or English fallback. The latest-event sensor uses a translated
+state with separate load/reason/time attributes; raw history remains structured.
+A separate countdown shows remaining threshold persistence time, not a guarantee
+that a physical device will switch at that instant.
+
+The local beta changes the old descending-priority convention. Existing entries
+are normalized in ascending numeric order, then renumbered 1..N; review the new
+order before enabling management after upgrading. Unique IDs, settings and the
+persistent shed queue are retained. The stored event history is not rewritten.
+
 ## Installation with Marketplace
+
+> Version `0.1.0b3` is local preparation only. The published beta remains
+> `0.1.0b2`; the installation links below target the next publication.
 
 <!-- ha-marketplace:exclude-start -->
 
@@ -91,7 +118,7 @@ This beta is distributed as a **custom repository**, not a default-catalog listi
 1. Open Home Assistant Marketplace, then **Custom repositories**.
 2. Add `https://github.com/issu-lab/loadmanager` with category **Integration**.
 3. Enable beta/pre-release versions in the repository download dialog if needed
-   and select **`v0.1.0b2`**, rather than an unspecified development branch.
+   and select **`v0.1.0b3`**, rather than an unspecified development branch.
 4. Download the integration and restart Home Assistant.
 5. Open **Settings → Devices & services → Add integration → loadManager**.
 
@@ -106,7 +133,7 @@ the 2026.2.3 runtime used by the automated tests does not verify their display.
 
 ### Manual installation
 
-Download `loadmanager.zip` from the [beta release](https://github.com/issu-lab/loadmanager/releases/tag/v0.1.0b2).
+Download `loadmanager.zip` from the [beta release](https://github.com/issu-lab/loadmanager/releases/tag/v0.1.0b3).
 Create `custom_components/loadmanager/` in your Home Assistant configuration and
 extract the ZIP contents into that directory. Restart Home Assistant and add
 loadManager from Devices & services. Do not extract into a second nested
@@ -128,8 +155,7 @@ integration passes supervised real-device acceptance.
 1. Select the total **power** sensor (W, kW or MW), contracted watts and instance name.
 2. Add at least one non-critical load, its priority and a conservative running-power estimate.
 3. Review the created entities. **Automazione Carichi remains off** until enabled.
-4. In Configure, review advanced settings and individual loads. Higher numeric
-   priority is shed first; configure HVAC estimates for the modes actually used.
+4. In Configure, review advanced settings and individual loads. Order 1 is shed first; configure HVAC estimates for the modes actually used.
 5. Start with one supervised, non-critical load. Keep physical/manual override
    and the previous configuration available. Enable the master only when ready.
 
@@ -180,7 +206,6 @@ files from `custom_components/loadmanager/`.
   and use two distinct physical loads instead of changing thresholds repeatedly.
   Review actual consumption and priorities before starting; the climate and its
   underlying switch represent the same appliance, not two independent loads.
-- Show assigned priorities beside load names in the load editor selection list.
 
 - After successful real-device acceptance of the native integration (chosen name:
   **loadManager**), mark the previous AppDaemon/MQTT repository

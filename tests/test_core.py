@@ -89,20 +89,20 @@ class TestStateManager(unittest.TestCase):
 
 
 class TestSwitchOff(unittest.TestCase):
-    def test_priority_descending_and_skip_off(self):
+    def test_disconnection_order_ascending_and_skip_off(self):
         devices = [
             make_device("switch.a", priority=1),
             make_device("switch.b", priority=10),
             make_device("switch.c", priority=5),
         ]
-        on = {"switch.a", "switch.c"}
+        on = {"switch.b", "switch.c"}
         chosen = core.select_next_to_switch_off(devices, [], lambda d: d.entity_id in on)
-        self.assertEqual(chosen.entity_id, "switch.c")  # prio 5 on; prio10 off skipped
+        self.assertEqual(chosen.entity_id, "switch.c")  # order 1 is off; order 5 precedes order 10
 
-    def test_highest_priority_first(self):
+    def test_order_one_is_shed_first(self):
         devices = [make_device("switch.a", priority=1), make_device("switch.b", priority=10)]
         chosen = core.select_next_to_switch_off(devices, [], lambda d: True)
-        self.assertEqual(chosen.entity_id, "switch.b")
+        self.assertEqual(chosen.entity_id, "switch.a")
 
     def test_already_switched_off_excluded(self):
         devices = [make_device("switch.a", priority=1), make_device("switch.b", priority=10)]

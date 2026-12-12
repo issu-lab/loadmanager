@@ -1,0 +1,1042 @@
+{
+  "title": "loadManager",
+  "config": {
+    "step": {
+      "user": {
+        "title": "loadManager",
+        "description": "Gestione carichi nativa di Home Assistant. Configura qui i dati essenziali; gli altri parametri si trovano nelle impostazioni.",
+        "data": {
+          "name": "Nome",
+          "power_sensor": "Sensore di potenza totale",
+          "contracted_power": "Potenza contrattuale (W)"
+        }
+      },
+      "reconfigure": {
+        "title": "Riconfigura loadManager",
+        "data": {
+          "name": "Nome",
+          "power_sensor": "Sensore di potenza totale",
+          "contracted_power": "Potenza contrattuale (W)"
+        }
+      },
+      "device": {
+        "title": "Aggiungi carico",
+        "data": {
+          "name": "Nome",
+          "entity_id": "Entità comandata",
+          "priority": "Ordine di distacco (1 = primo)",
+          "power_sensor": "Sensore di potenza del carico (facoltativo)",
+          "estimated_power": "Potenza stimata (W)",
+          "enabled": "Gestito",
+          "power_heat": "Potenza stimata — riscaldamento (W, solo climate)",
+          "power_cool": "Potenza stimata — raffrescamento (W, solo climate)",
+          "power_dry": "Potenza stimata — deumidificazione (W, solo climate)",
+          "power_fan_only": "Potenza stimata — ventilazione (W, solo climate)",
+          "power_auto": "Potenza stimata — automatica (W, solo climate)",
+          "power_heat_cool": "Potenza stimata — caldo/freddo (W, solo climate)",
+          "remove": "Elimina questo carico"
+        }
+      },
+      "add_another": {
+        "title": "Altro carico?",
+        "data": {
+          "add_another": "Aggiungi un altro carico"
+        }
+      }
+    },
+    "error": {
+      "invalid_power_sensor": "Seleziona un sensore di potenza con unità W, kW o MW.",
+      "invalid_settings": "La potenza deve essere positiva e il fattore rosso maggiore di quello giallo.",
+      "duplicate_device": "Questa entità è già configurata.",
+      "empty_name": "Inserisci un nome del carico.",
+      "invalid_order": "L’ordine deve essere un numero intero."
+    },
+    "abort": {
+      "already_configured": "È supportata una sola istanza.",
+      "too_many_loads": "Sono supportati al massimo 100 carichi."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Impostazioni loadManager",
+        "menu_options": {
+          "advanced": "Impostazioni generali avanzate",
+          "devices": "Carichi gestiti",
+          "recovery": "Risolvi comando in attesa"
+        }
+      },
+      "advanced": {
+        "title": "Impostazioni loadManager",
+        "description": "Parametri della modalità normale; la modalità aggressiva viene derivata automaticamente.",
+        "data": {
+          "power_sensor": "Sensore di potenza totale",
+          "contracted_power": "Potenza contrattuale (W)",
+          "timer_red_seconds": "Attesa soglia rossa (s)",
+          "timer_yellow_seconds": "Attesa soglia gialla (s)",
+          "delay_between_switchoff": "Intervallo fra distacchi (s)",
+          "delay_restore_minutes": "Attesa di ripristino (min)",
+          "exponential_pause_base": "Pausa esponenziale iniziale (s)",
+          "loop_interval_seconds": "Intervallo di controllo (s)",
+          "notification_service": "Destinazione notifiche",
+          "yellow_factor": "Fattore soglia gialla",
+          "red_factor": "Fattore soglia rossa",
+          "hysteresis": "Isteresi (W)"
+        }
+      },
+      "devices": {
+        "title": "Carichi gestiti",
+        "description": "1 viene distaccato per primo. Il ripristino segue l’ordine inverso dei distacchi effettivi, con potenza sufficiente. Gestito abilita la gestione automatica, senza comandare l’apparecchio. Le modifiche restano in bozza fino a Salva. Cambia una posizione alla volta; più spostamenti vengono applicati nell’ordine delle righe visualizzate.",
+        "submit": "Applica",
+        "data": {
+          "action": "Operazione",
+          "advanced_device": "Carico per le impostazioni avanzate"
+        },
+        "sections": {
+          "load_1": {
+            "name": "{load_1}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_2": {
+            "name": "{load_2}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_3": {
+            "name": "{load_3}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_4": {
+            "name": "{load_4}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_5": {
+            "name": "{load_5}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_6": {
+            "name": "{load_6}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_7": {
+            "name": "{load_7}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_8": {
+            "name": "{load_8}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_9": {
+            "name": "{load_9}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_10": {
+            "name": "{load_10}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_11": {
+            "name": "{load_11}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_12": {
+            "name": "{load_12}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_13": {
+            "name": "{load_13}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_14": {
+            "name": "{load_14}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_15": {
+            "name": "{load_15}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_16": {
+            "name": "{load_16}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_17": {
+            "name": "{load_17}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_18": {
+            "name": "{load_18}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_19": {
+            "name": "{load_19}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_20": {
+            "name": "{load_20}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_21": {
+            "name": "{load_21}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_22": {
+            "name": "{load_22}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_23": {
+            "name": "{load_23}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_24": {
+            "name": "{load_24}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_25": {
+            "name": "{load_25}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_26": {
+            "name": "{load_26}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_27": {
+            "name": "{load_27}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_28": {
+            "name": "{load_28}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_29": {
+            "name": "{load_29}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_30": {
+            "name": "{load_30}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_31": {
+            "name": "{load_31}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_32": {
+            "name": "{load_32}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_33": {
+            "name": "{load_33}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_34": {
+            "name": "{load_34}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_35": {
+            "name": "{load_35}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_36": {
+            "name": "{load_36}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_37": {
+            "name": "{load_37}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_38": {
+            "name": "{load_38}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_39": {
+            "name": "{load_39}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_40": {
+            "name": "{load_40}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_41": {
+            "name": "{load_41}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_42": {
+            "name": "{load_42}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_43": {
+            "name": "{load_43}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_44": {
+            "name": "{load_44}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_45": {
+            "name": "{load_45}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_46": {
+            "name": "{load_46}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_47": {
+            "name": "{load_47}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_48": {
+            "name": "{load_48}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_49": {
+            "name": "{load_49}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_50": {
+            "name": "{load_50}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_51": {
+            "name": "{load_51}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_52": {
+            "name": "{load_52}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_53": {
+            "name": "{load_53}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_54": {
+            "name": "{load_54}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_55": {
+            "name": "{load_55}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_56": {
+            "name": "{load_56}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_57": {
+            "name": "{load_57}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_58": {
+            "name": "{load_58}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_59": {
+            "name": "{load_59}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_60": {
+            "name": "{load_60}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_61": {
+            "name": "{load_61}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_62": {
+            "name": "{load_62}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_63": {
+            "name": "{load_63}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_64": {
+            "name": "{load_64}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_65": {
+            "name": "{load_65}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_66": {
+            "name": "{load_66}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_67": {
+            "name": "{load_67}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_68": {
+            "name": "{load_68}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_69": {
+            "name": "{load_69}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_70": {
+            "name": "{load_70}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_71": {
+            "name": "{load_71}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_72": {
+            "name": "{load_72}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_73": {
+            "name": "{load_73}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_74": {
+            "name": "{load_74}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_75": {
+            "name": "{load_75}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_76": {
+            "name": "{load_76}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_77": {
+            "name": "{load_77}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_78": {
+            "name": "{load_78}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_79": {
+            "name": "{load_79}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_80": {
+            "name": "{load_80}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_81": {
+            "name": "{load_81}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_82": {
+            "name": "{load_82}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_83": {
+            "name": "{load_83}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_84": {
+            "name": "{load_84}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_85": {
+            "name": "{load_85}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_86": {
+            "name": "{load_86}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_87": {
+            "name": "{load_87}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_88": {
+            "name": "{load_88}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_89": {
+            "name": "{load_89}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_90": {
+            "name": "{load_90}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_91": {
+            "name": "{load_91}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_92": {
+            "name": "{load_92}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_93": {
+            "name": "{load_93}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_94": {
+            "name": "{load_94}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_95": {
+            "name": "{load_95}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_96": {
+            "name": "{load_96}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_97": {
+            "name": "{load_97}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_98": {
+            "name": "{load_98}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_99": {
+            "name": "{load_99}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          },
+          "load_100": {
+            "name": "{load_100}",
+            "data": {
+              "name": "Nome",
+              "priority": "Ordine di distacco (1 = primo)",
+              "enabled": "Gestito"
+            }
+          }
+        }
+      },
+      "edit_device": {
+        "title": "Dettagli del carico",
+        "data": {
+          "name": "Nome",
+          "entity_id": "Entità comandata",
+          "priority": "Ordine di distacco (1 = primo)",
+          "power_sensor": "Sensore di potenza del carico (facoltativo)",
+          "estimated_power": "Potenza stimata (W)",
+          "enabled": "Gestito",
+          "power_heat": "Potenza stimata — riscaldamento (W, solo climate)",
+          "power_cool": "Potenza stimata — raffrescamento (W, solo climate)",
+          "power_dry": "Potenza stimata — deumidificazione (W, solo climate)",
+          "power_fan_only": "Potenza stimata — ventilazione (W, solo climate)",
+          "power_auto": "Potenza stimata — automatica (W, solo climate)",
+          "power_heat_cool": "Potenza stimata — caldo/freddo (W, solo climate)",
+          "remove": "Elimina questo carico"
+        }
+      },
+      "recovery": {
+        "title": "Risolvi comando in attesa",
+        "description": "Disattiva prima la gestione automatica. Verifica fisicamente il dispositivo e il comando in attesa. La conferma accetta lo stato attuale senza inviare o ripetere comandi. Un carico spento rimane nella coda di ripristino.",
+        "data": {
+          "confirm": "Ho verificato fisicamente il dispositivo e confermo il suo stato"
+        }
+      }
+    },
+    "error": {
+      "invalid_power_sensor": "Seleziona un sensore di potenza con unità W, kW o MW.",
+      "invalid_settings": "La potenza deve essere positiva e il fattore rosso maggiore di quello giallo.",
+      "duplicate_device": "Questa entità è già configurata.",
+      "disable_first": "Disattiva la gestione automatica prima della conferma.",
+      "state_unavailable": "Serve uno stato noto: verifica il collegamento del dispositivo.",
+      "no_pending": "Nessun comando in attesa.",
+      "confirm_required": "Conferma di aver verificato il dispositivo.",
+      "choose_load": "Seleziona un carico per le impostazioni avanzate.",
+      "last_device": "Deve rimanere almeno un carico configurato.",
+      "empty_name": "Inserisci un nome del carico.",
+      "invalid_order": "L’ordine deve essere un numero intero."
+    },
+    "abort": {
+      "loads_busy": "Prima di modificare i carichi, attendi il ripristino di quelli distaccati e la conferma dei comandi pendenti.",
+      "last_device": "Deve rimanere almeno un carico configurato.",
+      "no_pending": "Nessun comando in attesa.",
+      "not_loaded": "L’integrazione deve essere caricata.",
+      "recovery_complete": "Comando risolto senza inviare comandi al dispositivo. La gestione automatica rimane spenta.",
+      "configuration_changed": "La configurazione è cambiata in un altro editor. Riapri le impostazioni: la bozza non è stata salvata.",
+      "too_many_loads": "Sono supportati al massimo 100 carichi."
+    }
+  },
+  "selector": {
+    "load_action": {
+      "options": {
+        "save": "Salva tutte le modifiche",
+        "add": "Aggiungi carico",
+        "advanced": "Impostazioni avanzate del carico selezionato"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "zone": {
+        "name": "Stato carico",
+        "state": {
+          "off": "Gestione disattivata",
+          "startup": "Stabilizzazione iniziale",
+          "green": "Consumo regolare",
+          "yellow": "Soglia di attenzione superata",
+          "red": "Sovraccarico elevato",
+          "power_unavailable": "Sensore di potenza non disponibile"
+        }
+      },
+      "real_power": {
+        "name": "Potenza reale"
+      },
+      "average_power": {
+        "name": "Potenza media"
+      },
+      "shed_devices": {
+        "name": "Carichi distaccati"
+      },
+      "last_event": {
+        "name": "Ultimo evento carichi",
+        "state": {
+          "none": "Nessun evento registrato",
+          "shed": "Carico distaccato",
+          "restored": "Carico ripristinato"
+        },
+        "state_attributes": {
+          "device": {
+            "name": "Carico"
+          },
+          "disconnection_order": {
+            "name": "Ordine di distacco"
+          },
+          "reason": {
+            "name": "Motivo",
+            "state": {
+              "unspecified": "Non registrato",
+              "red_threshold": "Soglia rossa superata",
+              "yellow_threshold": "Soglia di attenzione superata",
+              "power_available": "Potenza disponibile per il ripristino"
+            }
+          }
+        }
+      },
+      "disconnection_countdown": {
+        "name": "Attesa soglia di distacco"
+      }
+    },
+    "switch": {
+      "automation": {
+        "name": "Automazione carichi"
+      },
+      "aggressive": {
+        "name": "Modalità aggressiva"
+      }
+    },
+    "event": {
+      "events": {
+        "name": "Eventi carichi",
+        "state_attributes": {
+          "event_type": {
+            "name": "Tipo di evento",
+            "state": {
+              "shed": "Carico distaccato",
+              "restored": "Carico ripristinato"
+            }
+          },
+          "reason": {
+            "name": "Motivo",
+            "state": {
+              "unspecified": "Non registrato",
+              "red_threshold": "Soglia rossa superata",
+              "yellow_threshold": "Soglia di attenzione superata",
+              "power_available": "Potenza disponibile per il ripristino"
+            }
+          },
+          "priority": {
+            "name": "Ordine di distacco"
+          }
+        }
+      }
+    }
+  }
+}
