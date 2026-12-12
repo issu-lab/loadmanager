@@ -1002,6 +1002,26 @@
       },
       "disconnection_countdown": {
         "name": "Attesa soglia di distacco"
+      },
+      "restoration_countdown": {
+        "name": "Attesa ripristino"
+      },
+      "restoration_status": {
+        "name": "Stato ripristino",
+        "state": {
+          "off": "Gestione disattivata",
+          "idle": "Nessun carico da ripristinare",
+          "pending_command": "Comando in attesa di conferma",
+          "power_unavailable": "In attesa di letture valide e stabilizzazione",
+          "load_unavailable": "Carico non disponibile per il ripristino",
+          "waiting_power": "In attesa di potenza disponibile",
+          "backoff": "Pausa di sicurezza",
+          "checking": "Verifica delle condizioni di ripristino",
+          "countdown": "Ripristino in preparazione"
+        }
+      },
+      "intervention_detail": {
+        "name": "Dettaglio ultimo intervento"
       }
     },
     "switch": {

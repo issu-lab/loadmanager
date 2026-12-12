@@ -160,8 +160,24 @@ One device per instance. Native platforms:
   `reason`, and structured `events` (latest five records). This replaces the
   former multiline sensor text. Raw event identifiers remain stable.
 - **Attesa soglia di distacco** (`<entry>_disconnection_countdown`) — remaining
-  threshold time in seconds, unknown outside a threshold countdown or while a
+  threshold time in seconds, **0 s** outside a threshold countdown or while a
   command awaits confirmation. Inter-load delay and device feedback may add time.
+- **Attesa ripristino** (`<entry>_restoration_countdown`) — seconds remaining in
+  the current safety backoff or final continuous restore delay; **0 s** when no
+  timed phase is active. It does not predict when sufficient power will return.
+- **Stato ripristino** (`<entry>_restoration_status`) — translated explanation:
+  idle, waiting for power, safety backoff, final countdown, unavailable load or
+  readings, stabilization, or pending command. Attributes identify the next
+  LIFO load and remaining seconds.
+- **Dettaglio ultimo intervento** (`<entry>_intervention_detail`) — directly visible
+  text with action, load, disconnection order, reason and local date/time. Italian
+  when Home Assistant uses Italian, English otherwise. The existing latest-event
+  enum and structured history remain available for automations.
+
+Countdowns refresh on controller ticks (normally every five seconds), describe
+only the current phase, and do not guarantee a physical switching instant.
+A zero restore countdown must be read with **Stato ripristino**: it can mean
+no queued load or an indefinite wait for available power, not permission to switch.
 
 **Event** (`event`)
 - **Eventi Carichi** (`<entry>_events`) — native event `shed` / `restored`

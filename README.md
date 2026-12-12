@@ -94,8 +94,11 @@ Up to 100 loads are supported. Pending commands or shed loads block editing.
 Entity names, status labels and event labels follow the user's Home Assistant
 language: Italian or English fallback. The latest-event sensor uses a translated
 state with separate load/reason/time attributes; raw history remains structured.
-A separate countdown shows remaining threshold persistence time, not a guarantee
-that a physical device will switch at that instant.
+Separate disconnection and restoration countdowns show **0 s** at rest. A restore
+status explains waits for power, safety backoff and the final delay. A dedicated
+latest-intervention detail sensor shows the action, load, order, reason and local
+time directly in its state. Countdown updates follow controller ticks and do not
+guarantee a physical switching instant.
 
 This beta changes the old descending-priority convention. Existing entries
 are normalized in ascending numeric order, then renumbered 1..N; review the new

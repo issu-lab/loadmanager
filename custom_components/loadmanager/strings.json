@@ -1002,6 +1002,26 @@
       },
       "disconnection_countdown": {
         "name": "Threshold countdown"
+      },
+      "restoration_countdown": {
+        "name": "Restoration countdown"
+      },
+      "restoration_status": {
+        "name": "Restoration status",
+        "state": {
+          "off": "Management disabled",
+          "idle": "No loads awaiting restoration",
+          "pending_command": "Awaiting command confirmation",
+          "power_unavailable": "Awaiting valid readings and stabilization",
+          "load_unavailable": "Load unavailable for restoration",
+          "waiting_power": "Waiting for available power",
+          "backoff": "Safety backoff",
+          "checking": "Checking restoration conditions",
+          "countdown": "Restoration countdown"
+        }
+      },
+      "intervention_detail": {
+        "name": "Latest intervention detail"
       }
     },
     "switch": {

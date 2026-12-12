@@ -47,8 +47,8 @@ async def test_setup_creates_native_entities(hass: HomeAssistant) -> None:
     registry = er.async_get(hass)
     ours = [e for e in registry.entities.values() if e.config_entry_id == entry.entry_id]
     domains = sorted(e.domain for e in ours)
-    # 6 sensors + 2 switches + 1 event
-    assert domains == ["event", "sensor", "sensor", "sensor", "sensor", "sensor", "sensor", "switch", "switch"], domains
+    # 9 sensors + 2 switches + 1 event
+    assert domains == ["event"] + ["sensor"] * 9 + ["switch"] * 2, domains
 
     unique_ids = {e.unique_id for e in ours}
     assert f"{entry.entry_id}_zone" in unique_ids
@@ -196,7 +196,7 @@ async def test_enum_states_countdown_and_event_reason(hass):
     c.state_manager.yellow_timer = 35
     assert timer.native_value == 65
     c.pending_command = {'entity_id': 'switch.heater'}
-    assert timer.native_value is None
+    assert timer.native_value == 0
     c.pending_command = None
     c.event_log.add(Event(1000, 'DISTACCO', 'Heater', 1, 1500, 'yellow_threshold'))
     c._notify_entities()
@@ -208,3 +208,74 @@ async def test_enum_states_countdown_and_event_reason(hass):
     event = hass.states.get(entity_id)
     assert event.attributes['event_type'] == 'shed'
     assert event.attributes['reason'] == 'yellow_threshold'
+
+
+async def test_restore_progress_and_visible_intervention(hass, monkeypatch):
+    """Diagnostics mirror gates, preserve timers, and explain indefinite waits."""
+    from custom_components.loadmanager.core import Event
+    from custom_components.loadmanager.sensor import (
+        RestorationCountdownSensor, RestorationStatusSensor,
+        InterventionDetailSensor, DisconnectionCountdownSensor,
+    )
+    hass.states.async_set('sensor.house_power', '100', {'unit_of_measurement': 'W'})
+    hass.states.async_set('switch.heater', 'off')
+    entry = MockConfigEntry(domain=DOMAIN, version=2, data={**CONFIG, 'devices': [{'entity_id': 'switch.heater', 'name': 'Heater', 'priority': 1, 'estimated_power': 1500, 'enabled': True}]})
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    c = entry.runtime_data
+    timer, status = RestorationCountdownSensor(c), RestorationStatusSensor(c)
+    detail = InterventionDetailSensor(c)
+    assert timer.native_value == 0
+    assert status.native_value == 'off'
+    assert DisconnectionCountdownSensor(c).native_value == 0
+    c.is_active = True
+    c.zone = 'green'
+    c.normalized_power = c.average_power = 100
+    assert status.native_value == 'idle'
+    device = c.devices[0]
+    hass.states.async_set(device.entity_id, 'off')
+    c.devices_switched_off.append(device.entity_id)
+    from types import SimpleNamespace
+    monkeypatch.setattr('custom_components.loadmanager.sensor.time', SimpleNamespace(time=lambda: 1000))
+    c.restore_logic.report_switch_off(device, 998)
+    assert status.native_value == 'backoff'
+    assert timer.native_value == 3
+    assert c.restore_logic.ready_since == {}
+    c.restore_logic.rejection_history[device.entity_id]['timestamp'] = 900
+    assert status.native_value == 'checking'
+    assert timer.native_value == 0
+    c.restore_logic.ready_since[device.entity_id] = 980
+    assert timer.native_value == 40
+    assert status.native_value == 'countdown'
+    c.normalized_power = c.contracted_power
+    assert status.native_value == 'waiting_power'
+    assert timer.native_value == 0
+    assert c.restore_logic.ready_since[device.entity_id] == 980
+    c.normalized_power = 100
+    c.zone = 'unavailable'
+    assert status.native_value == 'power_unavailable'
+    assert timer.native_value == 0
+    c.zone = 'green'
+    hass.states.async_set(device.entity_id, 'unavailable')
+    assert status.native_value == 'load_unavailable'
+    c.pending_command = {'entity_id': device.entity_id}
+    assert status.native_value == 'pending_command'
+    assert timer.native_value == 0
+    c.pending_command = None
+    c.event_log.add(Event(1000, 'DISTACCO', 'Heater', 1, 1500, 'red_threshold'))
+    hass.config.language = 'it'
+    assert 'Distacco: Heater' in detail.native_value
+    assert 'ordine 1' in detail.native_value
+    assert 'soglia rossa' in detail.native_value
+    hass.config.language = 'fr'
+    assert 'Disconnected: Heater' in detail.native_value
+    assert 'red threshold' in detail.native_value
+    c._notify_entities()
+    await hass.async_block_till_done()
+    from homeassistant.helpers import entity_registry as er
+    registry = er.async_get(hass)
+    detail_id = next(x.entity_id for x in registry.entities.values()
+                     if x.unique_id == f'{entry.entry_id}_intervention_detail')
+    assert 'Disconnected: Heater' in hass.states.get(detail_id).state
+    assert len(hass.states.get(detail_id).state) <= 255

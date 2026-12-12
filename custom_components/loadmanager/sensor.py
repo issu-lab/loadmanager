@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+import math
+import time
+from datetime import datetime
+
+from homeassistant.util import dt as dt_util
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
 from homeassistant.const import UnitOfPower
 from homeassistant.core import HomeAssistant
@@ -21,6 +26,9 @@ async def async_setup_entry(hass: HomeAssistant, entry, async_add_entities: AddE
             ShedDevicesSensor(controller),
             LastEventSensor(controller),
             DisconnectionCountdownSensor(controller),
+            RestorationCountdownSensor(controller),
+            RestorationStatusSensor(controller),
+            InterventionDetailSensor(controller),
         ]
     )
 
@@ -146,10 +154,114 @@ class DisconnectionCountdownSensor(LoadManagerEntity, SensorEntity):
     def native_value(self) -> float | None:
         c = self._controller
         if not c.is_active or c.pending_command:
-            return None
+            return 0
         sm = c.state_manager
         if c.zone == ZONE_RED:
             return max(0, sm.timer_red_seconds - sm.red_timer)
         if c.zone == ZONE_YELLOW:
             return max(0, sm.timer_yellow_seconds - sm.yellow_timer)
-        return None
+        return 0
+
+
+def _restoration_progress(c) -> tuple[str, int, str | None]:
+    """Read the controller's current restore gates without advancing any timer."""
+    if not c.is_active:
+        return "off", 0, None
+    if c.pending_command:
+        return "pending_command", 0, c.pending_command.get("entity_id")
+    if not c.devices_switched_off:
+        return "idle", 0, None
+    entity_id = c.devices_switched_off[-1]
+    device = c._device_by_entity_id(entity_id)
+    if c.zone in ("unavailable", "startup") or c.average_power is None or c.normalized_power is None:
+        return "power_unavailable", 0, entity_id
+    state = c.hass.states.get(entity_id)
+    if device is None or not device.enabled or state is None or state.state != "off":
+        return "load_unavailable", 0, entity_id
+    power = c._device_power(device)
+    if power <= 0:
+        return "load_unavailable", 0, entity_id
+    logic = c.restore_logic
+    if c.zone != "green" or max(c.average_power, c.normalized_power) + power > logic.contracted_power:
+        return "waiting_power", 0, entity_id
+    now = time.time()
+    last_off = logic.rejection_history.get(entity_id)
+    if last_off:
+        remaining = logic.calculate_exponential_pause(int(last_off["count"])) - (now - float(last_off["timestamp"]))
+        if remaining > 0:
+            return "backoff", math.ceil(remaining), entity_id
+    ready = logic.ready_since.get(entity_id)
+    if ready is None:
+        return "checking", 0, entity_id
+    return "countdown", max(0, math.ceil(logic.delay_restore_minutes * 60 - (now - ready))), entity_id
+
+
+class RestorationCountdownSensor(LoadManagerEntity, SensorEntity):
+    """Remaining time in the current timed restore phase, zero otherwise."""
+
+    _attr_native_unit_of_measurement = "s"
+    _attr_icon = "mdi:timer-play-outline"
+
+    def __init__(self, controller) -> None:
+        super().__init__(controller, "restoration_countdown", "Restoration countdown")
+
+    @property
+    def native_value(self) -> int:
+        return _restoration_progress(self._controller)[1]
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        phase, _, entity_id = _restoration_progress(self._controller)
+        return {"phase": phase, "entity_id": entity_id}
+
+
+class RestorationStatusSensor(LoadManagerEntity, SensorEntity):
+    """Explain why a shed load is waiting instead of promising a restore time."""
+
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = ["off", "idle", "pending_command", "power_unavailable",
+                     "load_unavailable", "waiting_power", "backoff", "checking", "countdown"]
+    _attr_icon = "mdi:power-plug-outline"
+
+    def __init__(self, controller) -> None:
+        super().__init__(controller, "restoration_status", "Restoration status")
+
+    @property
+    def native_value(self) -> str:
+        return _restoration_progress(self._controller)[0]
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        _, seconds, entity_id = _restoration_progress(self._controller)
+        device = self._controller._device_by_entity_id(entity_id) if entity_id else None
+        return {"entity_id": entity_id, "device": device.name if device else None,
+                "remaining_seconds": seconds}
+
+
+class InterventionDetailSensor(LoadManagerEntity, SensorEntity):
+    """Human-readable latest intervention directly in the entity state."""
+
+    _attr_icon = "mdi:text-box-clock-outline"
+
+    def __init__(self, controller) -> None:
+        super().__init__(controller, "intervention_detail", "Intervention detail")
+
+    @property
+    def native_value(self) -> str:
+        italian = self._controller.hass.config.language == "it"
+        events = self._controller.event_log.events
+        if not events:
+            return "Nessun intervento" if italian else "No intervention"
+        event = events[0]
+        label = ("Distacco" if event.type == "DISTACCO" else "Ripristino") if italian else (
+            "Disconnected" if event.type == "DISTACCO" else "Restored")
+        reasons = {
+            "red_threshold": ("soglia rossa", "red threshold"),
+            "yellow_threshold": ("soglia di attenzione", "attention threshold"),
+            "power_available": ("potenza disponibile", "power available"),
+            "unspecified": ("motivo non registrato", "reason not recorded"),
+        }
+        reason = reasons.get(event.reason, reasons["unspecified"])[0 if italian else 1]
+        stamp = dt_util.as_local(datetime.fromtimestamp(event.timestamp, tz=dt_util.UTC)).strftime("%d/%m %H:%M:%S")
+        order = "ordine" if italian else "order"
+        return f"{label}: {event.device[:100]} · {order} {event.priority:g} · {reason} · {stamp}"[:255]
