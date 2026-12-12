@@ -21,7 +21,7 @@ jobs:
         run: python scripts/build_release.py "${{ runner.temp }}/loadmanager.zip"
       - uses: actions/upload-artifact@v4
         with:
-          name: loadmanager-beta
+          name: loadmanager
           path: ${{ runner.temp }}/loadmanager.zip
   runtime-tests:
     runs-on: ubuntu-latest

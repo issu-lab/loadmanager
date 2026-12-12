@@ -6,8 +6,8 @@
 
 <div align="center">
 
-[![Status](https://img.shields.io/badge/status-experimental-F800FF?style=flat-square)](#project-status)
-[![Beta](https://img.shields.io/github/v/release/issu-lab/loadmanager?include_prereleases&style=flat-square&label=beta)](https://github.com/issu-lab/loadmanager/releases)
+[![Status](https://img.shields.io/badge/status-stable-F800FF?style=flat-square)](#project-status)
+[![Release](https://img.shields.io/github/v/release/issu-lab/loadmanager?style=flat-square&label=release)](https://github.com/issu-lab/loadmanager/releases)
 [![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2026.2.3%2B-41BDF5?style=flat-square&logo=homeassistant&logoColor=white)](https://www.home-assistant.io/)
 [![Marketplace](https://img.shields.io/badge/Home%20Assistant-Marketplace-41BDF5?style=flat-square&logo=homeassistant&logoColor=white)](#installation-with-marketplace)
 [![License](https://img.shields.io/badge/license-MIT-F800FF?style=flat-square)](LICENSE)
@@ -26,19 +26,18 @@ and entities.
 
 | Field | Current state |
 |---|---|
-| Maturity | 🔵 Experimental — first public beta |
-| Used in my homelab | Supervised switch and climate trials passed at Lodi; wider acceptance pending |
-| Recommended for production | No |
+| Maturity | 🟢 Stable — initial release |
+| Used in my homelab | Supervised switch/climate and two-load yellow/red trials passed at Lodi |
+| Recommended for production | Supervised adoption; see limitations below |
 | Setup difficulty | 🟡 Intermediate; requires conservative device estimates and supervised testing |
 | Documentation | README and configuration reference |
-| Current version | `0.1.0b3` / GitHub tag `v0.1.0b3` |
+| Current version | `0.1.0` / GitHub tag `v0.1.0` |
 | Home Assistant | Minimum packaged version `2026.2.3`; automated runtime tests on that version |
 | Instances | One per Home Assistant |
 
 > [!WARNING]
-> This project is experimental and is public for development and testing. Do not
-> use it in production unless you understand the risks and can validate it
-> independently. It can switch real loads and is not certified electrical
+> This is the initial stable release, validated with supervised loads at Lodi.
+> Validate your own installation and device feedback before relying on automation. It can switch real loads and is not certified electrical
 > protection. The master starts **off** on a new installation. Never manage the
 > same loads with both loadManager and the AppDaemon Load Manager.
 
@@ -77,9 +76,11 @@ never treated as its expected running power.
 No compatible/available power reading means no switching. An unconfirmed request
 blocks further commands until feedback or explicit, supervised recovery.
 
-The supervised physical trials above apply to beta `0.1.0b2`. The new editor,
-ordering convention and translated entities in `0.1.0b3` still require live UI
-and device acceptance after local verification.
+Supervised Lodi trials on beta `0.1.0b3` confirmed Thermobagno was shed first
+with a second physical load running, both for yellow and red thresholds, and
+restored automatically in heating mode at 21 °C after power was freed. Consumption
+and physical operation were confirmed. The new countdown and intervention-detail
+sensors are locally tested; their live presentation remains to be checked.
 
 ## Load editor and language
 
@@ -100,7 +101,7 @@ latest-intervention detail sensor shows the action, load, order, reason and loca
 time directly in its state. Countdown updates follow controller ticks and do not
 guarantee a physical switching instant.
 
-This beta changes the old descending-priority convention. Existing entries
+Version 0.1.0 retains the beta 3 change to the old descending-priority convention. Existing entries
 are normalized in ascending numeric order, then renumbered 1..N; review the new
 order before enabling management after upgrading. Unique IDs, settings and the
 persistent shed queue are retained. The stored event history is not rewritten.
@@ -114,12 +115,11 @@ persistent shed queue are retained. The stored event history is not rewritten.
 
 <!-- ha-marketplace:exclude-end -->
 
-This beta is distributed as a **custom repository**, not a default-catalog listing.
+This release is distributed as a **custom repository**, not a default-catalog listing.
 
 1. Open Home Assistant Marketplace, then **Custom repositories**.
 2. Add `https://github.com/issu-lab/loadmanager` with category **Integration**.
-3. Enable beta/pre-release versions in the repository download dialog if needed
-   and select **`v0.1.0b3`**, rather than an unspecified development branch.
+3. Select stable release **`v0.1.0`**, rather than an unspecified development branch.
 4. Download the integration and restart Home Assistant.
 5. Open **Settings → Devices & services → Add integration → loadManager**.
 
@@ -135,7 +135,7 @@ the 2026.2.3 runtime used by the automated tests does not verify their display.
 
 ### Manual installation
 
-Download `loadmanager.zip` from the [beta release](https://github.com/issu-lab/loadmanager/releases/tag/v0.1.0b3).
+Download `loadmanager.zip` from the [stable release](https://github.com/issu-lab/loadmanager/releases/tag/v0.1.0).
 Create `custom_components/loadmanager/` in your Home Assistant configuration and
 extract the ZIP contents into that directory. Restart Home Assistant and add
 loadManager from Devices & services. Do not extract into a second nested
@@ -189,9 +189,10 @@ files from `custom_components/loadmanager/`.
 
 ## Known Limitations and Safety
 
-- Physical validation is limited to one heater at Lodi: separate switch and climate
-  shedding/restoration cycles, with metered consumption and user confirmation.
-  Multi-load ordering, error conditions and extended operation remain unverified.
+- Physical validation at Lodi covers separate switch/climate cycles and two-load
+  trials with the heater alongside the room climate or water heater. Yellow/red
+  shedding and heater restoration passed with user confirmation. Consecutive
+  shedding of several loads, error conditions and extended operation remain unverified.
 - State feedback is not independent proof of electrical switching.
 - Estimates and recent measurements do not guarantee an appliance's maximum
   consumption or startup surge; choose conservative estimates.
@@ -204,17 +205,16 @@ files from `custom_components/loadmanager/`.
 
 ## Remaining Work
 
-- For the next supervised multi-load trial, retain the configured 2500 W limit
-  and use two distinct physical loads instead of changing thresholds repeatedly.
-  Review actual consumption and priorities before starting; the climate and its
-  underlying switch represent the same appliance, not two independent loads.
+- Verify the live presentation of the new countdown, restore-status and
+  intervention-detail sensors. A climate and its underlying switch represent
+  the same appliance, not two independent loads.
 
 - After successful real-device acceptance of the native integration (chosen name:
   **loadManager**), mark the previous AppDaemon/MQTT repository
   [issu-lab/load-manager](https://github.com/issu-lab/load-manager) as superseded
   with a link to its replacement, or archive it. Keep it available until the
   replacement is verified; do not retire it based on automated tests alone.
-- Install this beta and validate one non-critical load at a time.
+- Validate each installation with non-critical loads under supervision.
 - Observe natural cycles, delayed feedback, unavailable sensors and manual overrides.
 - Verify delivery through the user's notification target and real Marketplace behavior.
 - Confirm README banner theme switching on GitHub before changing other repositories.
