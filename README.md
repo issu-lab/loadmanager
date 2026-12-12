@@ -60,7 +60,7 @@ with independent configuration and stored state.
 - Conservative restore estimates using configured and observed active power.
 - Master and aggressive switches; native sensors, events and diagnostics.
 - Guided setup, editable loads, optional notifications and guarded pending-command recovery.
-- Light/dark README banners and the shared two-arc integration icon.
+- Light/dark README banners and the transparent project-emblem integration icon.
 
 ## How It Works
 
@@ -126,9 +126,10 @@ Menu labels may vary with the installed Marketplace version. In installations
 where the community store still has its former label, use its Custom repositories
 menu; the repository URL and integration category are the same.
 
-The integration includes the original two-arc iSSU application icon in
-`brand/icon.png` (256 px) and `brand/icon@2x.png` (512 px), unchanged from
-Energy Report. Home Assistant 2026.3 or newer loads these local brand images;
+The integration uses its approved plug-and-lightning emblem inside a circle,
+in Nodus Magenta `#F800FF` on a transparent background. It reuses the banner
+emblem without redrawing, in `brand/icon.png` (256 px) and
+`brand/icon@2x.png` (512 px). Home Assistant 2026.3 or newer loads these local brand images;
 the 2026.2.3 runtime used by the automated tests does not verify their display.
 
 ### Manual installation
