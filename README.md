@@ -222,6 +222,15 @@ files from `custom_components/loadmanager/`.
 
 [MIT](LICENSE) — Copyright © 2026 iSSU Lab.
 
+You are welcome to freely use, modify and redistribute this project, including
+in your own projects, under the MIT license. Please retain the copyright and
+license notices as required by that license.
+
+If you reuse or build on loadManager, a mention of **iSSU Lab** and a link to
+the [original repository](https://github.com/issu-lab/loadmanager) would be
+appreciated. This acknowledgment is an invitation, not an additional license
+condition.
+
 <div align="center">
 
 This project is part of the **iSSU Open Homelab ecosystem**.
