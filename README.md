@@ -73,6 +73,13 @@ available power for the expected load, and a continuous final delay. Both presen
 and averaged consumption are checked. Zero consumption while a load is off is
 never treated as its expected running power.
 
+A shed load has no automatic expiry: it stays queued until sufficient power
+is available, even hours later. Both instantaneous and averaged power must leave
+room for its conservative estimate, followed by the configured continuous delay.
+If margin is lost, the final delay restarts. Stored shed loads survive a restart;
+restoration requires management enabled, valid readings and confirmed commands.
+Manually turning a shed load on removes it from the queue when observed.
+
 No compatible/available power reading means no switching. An unconfirmed request
 blocks further commands until feedback or explicit, supervised recovery.
 
@@ -80,7 +87,12 @@ Supervised Lodi trials on beta `0.1.0b3` confirmed Thermobagno was shed first
 with a second physical load running, both for yellow and red thresholds, and
 restored automatically in heating mode at 21 °C after power was freed. Consumption
 and physical operation were confirmed. The new countdown and intervention-detail
-sensors are locally tested; their live presentation remains to be checked.
+sensors were also verified live on stable `0.1.0`: disconnection and restoration
+countdowns decreased on controller ticks, idle waits returned to 0 s, the
+restoration status distinguished waiting for power from countdown, and readable
+intervention details updated after both actions. Heater consumption returned
+to approximately 1570 W after restoration; these observations are HA state and
+meter readings, separate from the earlier user-confirmed physical trials.
 
 ## Load editor and language
 
@@ -149,8 +161,9 @@ its config entry before installing loadManager; back up the configuration and
 reconfigure the loads under the new integration. Never run both integrations
 against the same loads.
 
-The legacy AppDaemon/MQTT repository remains available until the native
-integration passes supervised real-device acceptance.
+The legacy [AppDaemon/MQTT repository](https://github.com/issu-lab/load-manager)
+is superseded by this native integration. Its Lodi deployment has been removed;
+its source remains available for historical reference. Migration is manual.
 
 ## Configuration and First Use
 
@@ -205,15 +218,6 @@ files from `custom_components/loadmanager/`.
 
 ## Remaining Work
 
-- Verify the live presentation of the new countdown, restore-status and
-  intervention-detail sensors. A climate and its underlying switch represent
-  the same appliance, not two independent loads.
-
-- After successful real-device acceptance of the native integration (chosen name:
-  **loadManager**), mark the previous AppDaemon/MQTT repository
-  [issu-lab/load-manager](https://github.com/issu-lab/load-manager) as superseded
-  with a link to its replacement, or archive it. Keep it available until the
-  replacement is verified; do not retire it based on automated tests alone.
 - Validate each installation with non-critical loads under supervision.
 - Observe natural cycles, delayed feedback, unavailable sensors and manual overrides.
 - Verify delivery through the user's notification target and real Marketplace behavior.
