@@ -31,7 +31,7 @@ and entities.
 | Recommended for production | No |
 | Setup difficulty | 🟡 Intermediate; requires conservative device estimates and supervised testing |
 | Documentation | README and configuration reference |
-| Next beta | `0.1.0b3` — prepared locally; not published or installed |
+| Current version | `0.1.0b3` / GitHub tag `v0.1.0b3` |
 | Home Assistant | Minimum packaged version `2026.2.3`; automated runtime tests on that version |
 | Instances | One per Home Assistant |
 
@@ -97,15 +97,13 @@ state with separate load/reason/time attributes; raw history remains structured.
 A separate countdown shows remaining threshold persistence time, not a guarantee
 that a physical device will switch at that instant.
 
-The local beta changes the old descending-priority convention. Existing entries
+This beta changes the old descending-priority convention. Existing entries
 are normalized in ascending numeric order, then renumbered 1..N; review the new
 order before enabling management after upgrading. Unique IDs, settings and the
 persistent shed queue are retained. The stored event history is not rewritten.
 
 ## Installation with Marketplace
 
-> Version `0.1.0b3` is local preparation only. The published beta remains
-> `0.1.0b2`; the installation links below target the next publication.
 
 <!-- ha-marketplace:exclude-start -->
 
