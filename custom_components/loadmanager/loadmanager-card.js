@@ -46,7 +46,7 @@ ha-icon{color:var(--accent);--mdc-icon-size:20px;flex:none}
 .red,.negative{color:color-mix(in srgb,var(--bad) 76%,var(--primary-text-color))}
 .yellow{color:color-mix(in srgb,var(--warn) 65%,var(--primary-text-color))}
 .meter{padding:0 0 14px}.watts{font-size:38px;line-height:1.2;font-weight:600;letter-spacing:-1px}
-.bar{margin:12px 0 10px;height:7px;position:relative;border-radius:6px;background:linear-gradient(to right,var(--ok) 0 var(--y),var(--warn) var(--y) var(--r),var(--bad) var(--r) 100%)}
+.bar{margin:12px 0 10px;height:7px;position:relative;border-radius:6px;background:linear-gradient(to right,#64a98a 0 var(--y),#d2a44e var(--y) var(--r),#cf7184 var(--r) 100%)}
 .power-summary{padding:0;min-height:var(--summary-height);display:grid;align-content:stretch}
 .power-summary button{display:grid;grid-template-rows:auto 6px auto;gap:6px;align-content:space-evenly;justify-content:stretch;padding:5px 13px;touch-action:manipulation;user-select:none;-webkit-touch-callout:none}
 .power-summary .row{flex-wrap:wrap;gap:0 6px}
