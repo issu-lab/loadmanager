@@ -47,8 +47,8 @@ async def test_setup_creates_native_entities(hass: HomeAssistant) -> None:
     registry = er.async_get(hass)
     ours = [e for e in registry.entities.values() if e.config_entry_id == entry.entry_id]
     domains = sorted(e.domain for e in ours)
-    # 9 sensors + 2 switches + 1 event
-    assert domains == ["event"] + ["sensor"] * 9 + ["switch"] * 2, domains
+    # 11 sensors + 2 switches + 1 event
+    assert domains == ["event"] + ["sensor"] * 11 + ["switch"] * 2, domains
 
     unique_ids = {e.unique_id for e in ours}
     assert f"{entry.entry_id}_zone" in unique_ids
@@ -241,6 +241,10 @@ async def test_restore_progress_and_visible_intervention(hass, monkeypatch):
     c.restore_logic.report_switch_off(device, 998)
     assert status.native_value == 'backoff'
     assert timer.native_value == 3
+    c.normalized_power = c.contracted_power
+    assert status.native_value == "backoff"
+    assert status.extra_state_attributes["missing_w"] is None
+    c.normalized_power = 100
     assert c.restore_logic.ready_since == {}
     c.restore_logic.rejection_history[device.entity_id]['timestamp'] = 900
     assert status.native_value == 'checking'
@@ -279,3 +283,92 @@ async def test_restore_progress_and_visible_intervention(hass, monkeypatch):
                      if x.unique_id == f'{entry.entry_id}_intervention_detail')
     assert 'Disconnected: Heater' in hass.states.get(detail_id).state
     assert len(hass.states.get(detail_id).state) <= 255
+
+
+async def test_card_data_reload_and_margins(hass):
+    from custom_components.loadmanager.sensor import RestorationStatusSensor
+
+    hass.states.async_set("sensor.house_power", "2100", {"unit_of_measurement": "W"})
+    hass.states.async_set("switch.heater", "off")
+    load = dict(entity_id="switch.heater", name="Heater", priority=1, estimated_power=1200)
+    entry = MockConfigEntry(domain=DOMAIN, version=2, data={**CONFIG, "devices": [load]})
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    def sensor(key):
+        entity_id = er.async_get(hass).async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_{key}")
+        return hass.states.get(entity_id)
+
+    assert sensor("managed_loads").state == "1"
+    assert sensor("managed_loads").attributes["loads"][0]["state"] == "off"
+    assert float(sensor("available_margin").state) == pytest.approx(1200)
+    c = entry.runtime_data
+    await c.async_set_aggressive(True)
+    assert float(sensor("available_margin").state) == pytest.approx(1050)
+    c.is_active = True
+    c.zone = "green"
+    c.average_power = 2000
+    c.devices_switched_off.append("switch.heater")
+    attrs = RestorationStatusSensor(c).extra_state_attributes
+    assert (attrs["expected_w"], attrs["available_w"], attrs["missing_w"]) == (1200, 900, 300)
+    c.devices_switched_off.clear()
+    c.average_power = 3500
+    c._notify_entities()
+    assert float(sensor("available_margin").state) == pytest.approx(-350)
+    assert sensor("available_margin").attributes["instantaneous_margin"] == pytest.approx(1050)
+    hass.states.async_set("sensor.house_power", "unavailable")
+    await c.async_tick()
+    assert sensor("available_margin").state == "unknown"
+    hass.config_entries.async_update_entry(entry, options={"devices": [dict(load, name="New", enabled=False)]})
+    await hass.async_block_till_done()
+    assert sensor("managed_loads").state == "0"
+    assert sensor("managed_loads").attributes["loads"][0]["name"] == "New"
+    hass.config_entries.async_update_entry(entry, options={"devices": []})
+    await hass.async_block_till_done()
+    assert sensor("managed_loads").attributes["loads"] == []
+
+
+async def test_frontend_module_survives_entry_reload(hass, monkeypatch):
+    from pathlib import Path
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+    from homeassistant.components.frontend import DATA_EXTRA_MODULE_URL, UrlManager
+
+    http = SimpleNamespace(async_register_static_paths=AsyncMock())
+    monkeypatch.setattr(hass, "http", http, raising=False)
+    hass.config.components.add("frontend")
+    manager = hass.data[DATA_EXTRA_MODULE_URL] = UrlManager(lambda *_: None, [])
+    entry = MockConfigEntry(domain=DOMAIN, version=2, data=dict(CONFIG))
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    http.async_register_static_paths.assert_awaited_once()
+    resource, = http.async_register_static_paths.await_args.args[0]
+    assert Path(resource.path).name == "loadmanager-card.js"
+    assert Path(resource.path).is_file()
+    assert resource.url_path == "/loadmanager/loadmanager-card-0.2.0b1.js"
+    assert manager.urls == {resource.url_path}
+
+
+async def test_card_served_by_ha_http(hass, hass_client_no_auth):
+    """Use HA's actual HTTP router and load the optional frontend after setup."""
+    from homeassistant.components.frontend import DATA_EXTRA_MODULE_URL, UrlManager
+    from homeassistant.const import EVENT_COMPONENT_LOADED
+    from homeassistant.setup import async_setup_component
+
+    assert await async_setup_component(hass, "http", {"http": {}})
+    entry = MockConfigEntry(domain=DOMAIN, version=2, data=dict(CONFIG))
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    manager = hass.data[DATA_EXTRA_MODULE_URL] = UrlManager(lambda *_: None, [])
+    hass.bus.async_fire(EVENT_COMPONENT_LOADED, {"component": "frontend"})
+    await hass.async_block_till_done()
+    url, = manager.urls
+    client = await hass_client_no_auth()
+    response = await client.get(url)
+    assert response.status == 200
+    assert "javascript" in response.content_type
+    assert "customElements.define(tag,LoadManagerCard)" in await response.text()

@@ -154,10 +154,12 @@ One device per instance. Native platforms:
   original signed reading, incl. PV export.
 - **Potenza Media Mobile** (`<entry>_average_power`, `device_class=power`, W, `measurement`) —
   normalized moving average used for decisions.
+- [**Carichi gestiti**](#dashboard-data) (`<entry>_managed_loads`) — enabled count and ordered load list.
+- [**Margine disponibile**](#dashboard-data) (`<entry>_available_margin`) — distance to yellow in W.
 - **Carichi Distaccati** (`<entry>_shed_devices`) — count + list of shed entities/devices.
 - **Ultimo evento carichi** (`<entry>_last_event`) — translated enum `none`,
   `shed`, `restored`; attributes `device`, `disconnection_order`, `timestamp`,
-  `reason`, and structured `events` (latest five records). This replaces the
+  `reason`, and structured `events` (latest 20 records). This replaces the
   former multiline sensor text. Raw event identifiers remain stable.
 - **Attesa soglia di distacco** (`<entry>_disconnection_countdown`) — remaining
   threshold time in seconds, **0 s** outside a threshold countdown or while a
@@ -186,6 +188,56 @@ labels are Italian for Italian UI users, otherwise English fallback. Entity
 unique IDs are unchanged; newly created entity IDs follow translated names.
 
 ---
+
+### Dashboard data
+
+**Managed loads** (`<entry>_managed_loads`) counts enabled loads. Attributes
+`total`, `on`, `shed` and `unavailable` count configured loads, enabled loads
+reporting on, queued loads and missing feedback respectively. These categories
+can overlap. Example of one item in `loads`:
+
+```yaml
+loads:
+  - entity_id: switch.water_heater
+    name: Water heater
+    priority: 1
+    enabled: true
+    entity_type: switch
+    state: "off"
+    shed_by_loadmanager: true
+    measured_w: 0
+    estimated_w: 1200
+    power_w: 1200
+    power_sensor: sensor.water_heater_power
+```
+
+The list includes disabled and unavailable devices. Feedback is `on`, `off`
+or `unavailable`. Climate modes other than off count as on when available.
+`measured_w` is a current reading, including zero, while `estimated_w` is
+configured for the relevant mode. `power_w` uses the higher of that estimate
+and the last positive observation. Missing power values are null. A manual
+restart of an appliance can appear as on while it is still queued until the
+controller processes it. The list is ordered by priority even though restoration
+starts with the last load shed.
+
+**Available margin** (`<entry>_available_margin`) is the effective yellow
+threshold minus smoothed power, in W. It can be negative. The attributes
+`instantaneous_margin`, `yellow_threshold`, `red_threshold` and
+`contracted_power` use watts. Instantaneous margin uses normalized power
+(export counts as zero). Both margins follow aggressive mode. Missing total
+power produces an unknown reading rather than zero.
+
+The disconnection countdown identifies a candidate with `entity_id` and
+`device`. The restoration status reports `expected_w`, `available_w` and
+`missing_w` for the next eligible load. For example, with 3000 W contracted,
+2100 W instantaneous and 2000 W smoothed, 900 W remain for restoration.
+A 1200 W load needs another 300 W. The card shows the deficit when power is
+the blocking condition. Backoff and the final delay are distinct phases.
+
+The log stores up to 20 confirmed interventions, newest first. The card shows
+the latest intervention when collapsed, five when expanded and up to 20 on
+request. Expand a record for order and power. Upgrading retains stored records
+and cannot recover older entries already discarded by the previous version.
 
 ## Diagnostics
 

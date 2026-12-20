@@ -955,6 +955,12 @@
   },
   "entity": {
     "sensor": {
+      "managed_loads": {
+        "name": "Carichi gestiti"
+      },
+      "available_margin": {
+        "name": "Margine disponibile"
+      },
       "zone": {
         "name": "Stato carico",
         "state": {

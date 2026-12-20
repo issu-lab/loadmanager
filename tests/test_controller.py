@@ -361,5 +361,47 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(c.pending_command)
 
 
+    async def test_dashboard_snapshot_is_independent_of_control_state(self):
+        self.config["devices"][0]["priority"] = 3
+        self.config["devices"].extend([
+            dict(entity_id="climate.room", priority=1, estimated_power={"heat": 700}),
+            dict(entity_id="switch.missing", priority=2, enabled=False),
+            dict(entity_id="input_boolean.test", priority=4),
+        ])
+        self.states["climate.room"] = SimpleNamespace(state="heat")
+        self.states["input_boolean.test"] = SimpleNamespace(state="unknown")
+        self.states["sensor.heater"].state = "1500"
+        c = self.make()
+        c.devices_switched_off = ["switch.heater"]
+        c.is_active = True
+        c.zone = "yellow"
+        rows = c.managed_loads
+        self.assertEqual([r["priority"] for r in rows], [1, 2, 3, 4])
+        self.assertEqual([r["state"] for r in rows], ["on", "unavailable", "on", "unavailable"])
+        self.assertFalse(rows[1]["enabled"])
+        self.assertTrue(rows[2]["shed_by_loadmanager"])
+        self.assertEqual(rows[2]["power_w"], 1500)
+        self.assertEqual(rows[2]["estimated_w"], 1000)
+        self.assertEqual(c.observed_power, {})
+        self.assertEqual(c.shedding_candidate.entity_id, "climate.room")
+        self.states["switch.heater"].state = "unavailable"
+        self.assertEqual(c.managed_loads[2]["state"], "unavailable")
+        self.assertTrue(c.managed_loads[2]["shed_by_loadmanager"])
+        self.states["switch.heater"].state = "on"
+        await c._restore_step(0)
+        self.assertFalse(c.managed_loads[2]["shed_by_loadmanager"])
+        self.assertEqual(self.calls, [])
+        c.devices.clear()
+        self.assertEqual(c.managed_loads, [])
+
+    async def test_twenty_events_survive_restart(self):
+        c = self.controller
+        for i in range(25):
+            c.event_log.add(adapter.LoadManagerEvent(i, "DISTACCO", "Heater", 1, 1000))
+        await c._async_save_storage()
+        c.event_log.events.clear()
+        await c._async_load_storage()
+        self.assertEqual([e.timestamp for e in c.event_log.events], list(range(24, 4, -1)))
+
 if __name__ == "__main__":
     unittest.main()

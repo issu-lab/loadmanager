@@ -23,6 +23,8 @@ async def async_setup_entry(hass: HomeAssistant, entry, async_add_entities: AddE
             ZoneSensor(controller),
             RealPowerSensor(controller),
             AveragePowerSensor(controller),
+            ManagedLoadsSensor(controller),
+            AvailableMarginSensor(controller),
             ShedDevicesSensor(controller),
             LastEventSensor(controller),
             DisconnectionCountdownSensor(controller),
@@ -92,6 +94,55 @@ class AveragePowerSensor(_PowerSensor):
         return self._controller.average_power
 
 
+class ManagedLoadsSensor(LoadManagerEntity, SensorEntity):
+    """Enabled count plus all configured loads in shedding order."""
+
+    _attr_icon = "mdi:format-list-numbered"
+
+    def __init__(self, controller) -> None:
+        super().__init__(controller, "managed_loads", "Managed loads")
+
+    @property
+    def native_value(self) -> int:
+        return sum(d.enabled for d in self._controller.devices)
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        loads = self._controller.managed_loads
+        return {
+            "loads": loads, "total": len(loads),
+            "on": sum(d["enabled"] and d["state"] == "on" for d in loads),
+            "shed": sum(d["shed_by_loadmanager"] for d in loads),
+            "unavailable": sum(d["state"] == "unavailable" for d in loads),
+        }
+
+
+class AvailableMarginSensor(_PowerSensor):
+    """Distance to yellow, independent of the contracted restoration budget."""
+
+    def __init__(self, controller) -> None:
+        super().__init__(controller, "available_margin", "Available margin")
+
+    @property
+    def native_value(self) -> float | None:
+        c = self._controller
+        if c.average_power is None:
+            return None
+        return c.state_manager.yellow_threshold - c.average_power
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        c = self._controller
+        sm = c.state_manager
+        return {
+            "yellow_threshold": sm.yellow_threshold, "red_threshold": sm.red_threshold,
+            "contracted_power": c.contracted_power,
+            "instantaneous_margin": (
+                sm.yellow_threshold - c.normalized_power if c.normalized_power is not None else None
+            ),
+        }
+
+
 class ShedDevicesSensor(LoadManagerEntity, SensorEntity):
     """Devices currently shed by Load Manager."""
 
@@ -113,7 +164,7 @@ class ShedDevicesSensor(LoadManagerEntity, SensorEntity):
 
 
 class LastEventSensor(LoadManagerEntity, SensorEntity):
-    """Formatted recent events (latest five disconnection/restoration)."""
+    """Formatted recent events (latest twenty disconnection/restoration)."""
 
     _attr_icon = "mdi:history"
 
@@ -162,6 +213,12 @@ class DisconnectionCountdownSensor(LoadManagerEntity, SensorEntity):
             return max(0, sm.timer_yellow_seconds - sm.yellow_timer)
         return 0
 
+    @property
+    def extra_state_attributes(self) -> dict:
+        device = self._controller.shedding_candidate
+        return {"entity_id": device.entity_id if device else None,
+                "device": device.name if device else None}
+
 
 def _restoration_progress(c) -> tuple[str, int, str | None]:
     """Read the controller's current restore gates without advancing any timer."""
@@ -182,7 +239,7 @@ def _restoration_progress(c) -> tuple[str, int, str | None]:
     if power <= 0:
         return "load_unavailable", 0, entity_id
     logic = c.restore_logic
-    if c.zone != "green" or max(c.average_power, c.normalized_power) + power > logic.contracted_power:
+    if c.zone != "green":
         return "waiting_power", 0, entity_id
     now = time.time()
     last_off = logic.rejection_history.get(entity_id)
@@ -190,6 +247,8 @@ def _restoration_progress(c) -> tuple[str, int, str | None]:
         remaining = logic.calculate_exponential_pause(int(last_off["count"])) - (now - float(last_off["timestamp"]))
         if remaining > 0:
             return "backoff", math.ceil(remaining), entity_id
+    if max(c.average_power, c.normalized_power) + power > logic.contracted_power:
+        return "waiting_power", 0, entity_id
     ready = logic.ready_since.get(entity_id)
     if ready is None:
         return "checking", 0, entity_id
@@ -232,10 +291,18 @@ class RestorationStatusSensor(LoadManagerEntity, SensorEntity):
 
     @property
     def extra_state_attributes(self) -> dict:
-        _, seconds, entity_id = _restoration_progress(self._controller)
+        c = self._controller
+        phase, seconds, entity_id = _restoration_progress(c)
         device = self._controller._device_by_entity_id(entity_id) if entity_id else None
+        expected = available = missing = None
+        if device and phase in ("checking", "waiting_power", "countdown", "backoff"):
+            expected = c._device_power(device)  # load confirmed off, read only
+            available = c.contracted_power - max(c.average_power, c.normalized_power)
+            if phase == "waiting_power" and c.zone == "green" and expected > available:
+                missing = math.ceil(expected - available)
         return {"entity_id": entity_id, "device": device.name if device else None,
-                "remaining_seconds": seconds}
+                "remaining_seconds": seconds, "expected_w": expected,
+                "available_w": available, "missing_w": missing}
 
 
 class InterventionDetailSensor(LoadManagerEntity, SensorEntity):

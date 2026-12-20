@@ -16,7 +16,7 @@ def validate() -> None:
     manifest = json.loads((component / "manifest.json").read_text())
     assert list(manifest) == ["domain", "name", *sorted(set(manifest) - {"domain", "name"})]
     assert manifest["domain"] == "loadmanager" and manifest["name"] == "loadManager"
-    assert manifest["version"] == (ROOT / "VERSION").read_text().strip() == "0.1.0"
+    assert manifest["version"] == (ROOT / "VERSION").read_text().strip() == "0.2.0b1"
     assert manifest["documentation"] == "https://github.com/issu-lab/loadmanager"
     assert manifest["codeowners"] == ["@issu-lab"]
     assert manifest["requirements"] == [] and manifest["config_flow"]
@@ -67,6 +67,7 @@ def validate() -> None:
         with zipfile.ZipFile(a) as archive:
             expected = {f.relative_to(component).as_posix() for f in component.rglob("*")
                         if f.is_file() and "__pycache__" not in f.parts and f.suffix != ".pyc"} | {"LICENSE"}
+            assert "loadmanager-card.js" in archive.namelist()
             assert set(archive.namelist()) == expected
             for name in archive.namelist():
                 assert not name.startswith("/") and ".." not in Path(name).parts

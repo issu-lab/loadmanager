@@ -24,3 +24,6 @@ state_*.json
 
 # Private artwork drafts, templates and generated previews
 /design/local-branding/
+
+# Local beta packages
+/dist/

@@ -1,7 +1,7 @@
 """Pure load-management logic. No Home Assistant imports.
 
 Faithful port of Load Manager AppDaemon v2.2 logic
-(https://github.com/issu-lab/load-manager) plus the local Serramanna
+(https://github.com/issu-lab/load-manager) with a power sensor
 fail-safe patch (sensor unavailable -> pause, no switching actions).
 
 Everything here is synchronous, side-effect free and unit-testable without
@@ -221,7 +221,7 @@ class StateManager:
         self.red_timer = 0
 
     def reset_for_unavailable(self) -> None:
-        """Serramanna fail-safe: clear timers and return to green."""
+        """Clear timers and return to green."""
         self.reset_red_timer()
         self.reset_yellow_timer()
         self.current_zone = ZONE_GREEN
@@ -347,7 +347,7 @@ class Event:
 class EventLog:
     """Most recent N events, in-memory + serialisable for Store."""
 
-    def __init__(self, max_events: int = 5) -> None:
+    def __init__(self, max_events: int = 20) -> None:
         self.max_events = max_events
         self.events: list[Event] = []
 

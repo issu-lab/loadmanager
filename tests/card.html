@@ -1,0 +1,135 @@
+<!doctype html>
+<meta charset="UTF-8">
+<title>loadManager browser regression tests</title>
+<style>
+body{--primary-text-color:#222;--secondary-text-color:#555;--card-background-color:white;--divider-color:#aaa;--primary-color:blue;font:14px sans-serif}
+ha-icon{display:inline-block;width:20px}
+</style>
+<body data-result="pending">
+<script src="../custom_components/loadmanager/loadmanager-card.js"></script>
+<script>
+try {
+  function check(condition, message) { if (!condition) throw Error(message); }
+  const entities={}, states={}, calls=[];
+  function set(key,state,attributes={}) {
+    const domain=["automation","aggressive"].includes(key)?"switch":"sensor";
+    const entity_id=domain+".renamed_"+key;
+    entities[entity_id]={platform:"loadmanager",translation_key:key,device_id:"demo",entity_id};
+    states[entity_id]={entity_id,state,attributes};
+  }
+  set("zone","green",{yellow_threshold:3300,red_threshold:3990});
+  set("real_power","2.1",{unit_of_measurement:"kW"});
+  set("average_power","2000");
+  set("available_margin","1300");
+  set("automation","on");
+  set("aggressive","off");
+  const loads=[
+    {name:"Boiler <x>",entity_id:"switch.a",state:"off",priority:1,enabled:true,shed_by_loadmanager:true,power_w:1200},
+    {name:"Kitchen",entity_id:"switch.b",state:"on",priority:2,enabled:true,measured_w:0,estimated_w:800},
+    {name:"Oven",entity_id:"switch.c",state:"unavailable",priority:3,enabled:false}
+  ];
+  set("managed_loads","2",{loads});
+  set("disconnection_countdown","0");
+  set("restoration_status","waiting_power",{entity_id:"switch.a",expected_w:1200,available_w:900,missing_w:300});
+  set("last_event","shed",{events:Array.from({length:20},(_,i)=>({
+    timestamp:1700000000-i*60,device:"Boiler",priority:1,power:1200,reason:"yellow_threshold",type:"DISTACCO"
+  }))});
+  const hass=()=>({language:"it",config:{time_zone:"Europe/Rome"},entities,states:{...states},callService(...args){calls.push(args)}});
+  const card=document.createElement("loadmanager-card");
+  document.body.append(card);
+  const el=sel=>card.shadowRoot.querySelector(sel);
+  const click=key=>el('[data-action="'+key+'"]').click();
+  const toggle=key=>el('[data-switch="'+key+'"]').click();
+  card.setConfig({});
+  card.hass=hass();
+  check(el(".watts").textContent==="2.100 W","Power conversion");
+  check(el(".load").innerText.includes("Boiler <x>")&&!el("x"),"Escaped name");
+  check(el(".phase").innerText.includes("300 W"),"Restore budget");
+  el(".phase summary").click();
+  for(const width of [320,390,736]){
+    card.style.width=width+"px";
+    const edges=[...card.shadowRoot.querySelectorAll(".phase b")].map(b=>b.getBoundingClientRect().right);
+    check(edges.length===3 && Math.max(...edges)-Math.min(...edges)<1,"Restore column");
+    check(card.scrollWidth<=width,"Overflow");
+  }
+  click("loads");
+  check(card.shadowRoot.querySelectorAll(".load").length===3 && el("ha-card").innerText.includes("0 W"),"Load list");
+  click("history");
+  check(card.shadowRoot.querySelectorAll(".event").length===5,"Five events");
+  click("more");
+  check(card.shadowRoot.querySelectorAll(".event").length===20,"Twenty events");
+  click("controls");toggle("automation");
+  check(!calls.length && el("[data-switch=automation]").checked,"Confirm first");
+  click("cancel");toggle("automation");click("disable");
+  check(calls.length===1 && calls[0][1]==="turn_off" && calls[0][2].entity_id==="switch.renamed_automation","Disable");
+  check(el("[data-switch=automation]").checked,"No optimistic state");
+  set("automation","off");card.hass=hass();toggle("automation");
+  check(calls[1][1]==="turn_on","Enable");
+  set("automation","on");card.hass=hass();toggle("aggressive");
+  check(calls[2][2].entity_id==="switch.renamed_aggressive","Aggressive switch");
+  set("aggressive","on");card.hass=hass();
+  card.setConfig({compact:"power"});
+  for(const width of [320,360,420]){
+    card.style.width=width+"px";
+    const summary=el(".power-summary");
+    check(summary.offsetHeight===90 && summary.scrollWidth<=width,"Power summary size");
+    check(summary.innerText.includes("2.100 W") && summary.innerText.includes("1.300 W") &&
+      summary.innerText.includes("2.000 W") && summary.innerText.includes("Zona verde"),"Power summary values");
+    check(el(".bar i") && !el("section"),"Power summary layout");
+  }
+  click("open");check(el("dialog").open,"Summary popup");click("close");
+  card.setConfig({compact:"power",height:115,action:"expand"});
+  check(el(".power-summary").offsetHeight===115 && card.getCardSize()===3,"Custom summary height");
+  click("open");check(el(".meter")&&!el("dialog").open,"Summary inline");click("close");
+  card.setConfig({compact:true});
+  click("open");check(el("dialog").open,"Popup");click("close");
+  card.setConfig({compact:true,action:"expand",show_controls:false,show_history:false});
+  click("open");check(!el("dialog").open&&!el("[data-action=controls]")&&el(".meter"),"Inline");
+  card.setConfig({compact:true,action:"navigate",path:"https://example.invalid"});
+  click("open");check(el("ha-card").innerText.includes("percorso"),"External path rejected");
+  card.setConfig({show_loads:false});
+  check(!el(".load") && el(".notice").innerText.includes("300 W"),"Hidden section");
+  card.setConfig({});
+  set("zone","yellow",{yellow_threshold:3300,red_threshold:3990});
+  set("disconnection_countdown","12",{entity_id:"switch.b"});
+  set("restoration_status","waiting_power",{entity_id:"switch.a"});
+  card.hass={...hass(),language:"en"};
+  check(el("ha-card").innerText.includes("Possible disconnection · 12 s"),"Candidate and English");
+  set("zone","power_unavailable");set("real_power","unknown");
+  card.hass=hass();check(el(".watts").innerText==="—","Missing power");
+  const goodZone=states["sensor.renamed_zone"];
+  set("zone","unavailable");card.hass=hass();
+  check(!el(".meter"),"Unavailable manager");
+  states["sensor.renamed_zone"]=goodZone;card.hass=hass();
+  check(el(".meter"),"Manager recovery");
+  let navigated;
+  const push=history.pushState;
+  history.pushState=(state,title,path)=>{navigated=path};
+  card.setConfig({compact:true,action:"navigate",path:"/dashboard/loads"});
+  click("open");check(navigated==="/dashboard/loads","Navigation");
+  navigated=null;
+  card.setConfig({compact:"power",action:"navigate",path:"/dashboard/loads",hold_action:"popup"});
+  click("open");check(navigated==="/dashboard/loads","Summary navigation");
+  card.hass={...hass(),language:"en"};
+  check(el(".power-summary").innerText.includes("Power unavailable") &&
+    el(".value").innerText==="—","Summary localization and missing data");
+  history.pushState=push;
+  const editor=card.constructor.getConfigElement();
+  document.body.append(editor);
+  editor.hass=hass();editor.setConfig({});
+  let config;
+  editor.addEventListener("config-changed",e=>config=e.detail.config);
+  const format=editor.shadowRoot.querySelector("[name=compact]");
+  format.value="compact";format.dispatchEvent(new Event("change",{bubbles:true}));
+  check(config.device_id==="demo" && config.compact && editor.shadowRoot.querySelector("[name=action]"),"Editor");
+  const picker=editor.shadowRoot.querySelector("[name=compact]");
+  picker.value="power";picker.dispatchEvent(new Event("change",{bubbles:true}));
+  const height=editor.shadowRoot.querySelector("[name=height]");
+  check(config.compact==="power" && height.value==="90","Summary editor");
+  height.value="120";height.dispatchEvent(new Event("change",{bubbles:true}));
+  check(config.height===120 && editor.shadowRoot.querySelector("[name=hold_action]"),"Summary editor options");
+  document.body.dataset.result="pass";
+} catch(error) {
+  document.body.dataset.result=error.stack;
+}
+</script>

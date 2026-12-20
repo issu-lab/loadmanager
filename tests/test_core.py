@@ -261,7 +261,7 @@ class TestAggressiveMode(unittest.TestCase):
         self.assertEqual(sm.timer_red_seconds, 10)
 
     def test_contracted_3kw_numbers(self):
-        # contatore 3 kW (esempio) + Lodi 2kW/2.5kW di prova
+        # Compare standard and aggressive thresholds across three contract sizes.
         for contracted, ny, nr, ay, ar in [
             (3000, 3300, 3990, 3150, 3450),
             (2000, 2200, 2660, 2100, 2300),

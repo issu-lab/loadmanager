@@ -185,7 +185,7 @@ class LoadManagerController:
         real_p = self._read_power(self.power_sensor)
 
         if real_p is None:
-            # Serramanna fail-safe: pause without switching anything
+            # Pause without switching anything
             self.real_power = None
             self.normalized_power = None
             self.average_power = None
@@ -371,7 +371,7 @@ class LoadManagerController:
             return state.state not in (CLIMATE_OFF, STATE_UNAVAILABLE, STATE_UNKNOWN)
         return state.state == "on"
 
-    def _device_power(self, device: Device) -> float:
+    def _estimated_power(self, device: Device) -> float:
         mode = None
         if device.entity_type == "climate":
             state = self.hass.states.get(device.entity_id)
@@ -379,7 +379,10 @@ class LoadManagerController:
                 device.entity_id,
                 state.state if state is not None else DEFAULT_CLIMATE_MODE,
             )
-        estimate = max(0.0, device.estimated_power_for_mode(mode))
+        return max(0.0, device.estimated_power_for_mode(mode))
+
+    def _device_power(self, device: Device) -> float:
+        estimate = self._estimated_power(device)
         observed = parse_power(self.observed_power.get(device.entity_id)) or 0.0
         if device.power_sensor and self._is_device_on(device):
             value = self._read_power(device.power_sensor)
@@ -532,6 +535,38 @@ class LoadManagerController:
         return self.state_manager.mode
 
     # --- entity-facing read model ------------------------------------------
+
+    @property
+    def managed_loads(self) -> list[dict[str, Any]]:
+        """Report physical feedback independently of queue membership. No writes."""
+        result = []
+        queued = set(self.devices_switched_off)
+        for device in sorted(self.devices, key=lambda item: item.priority):
+            key = device.entity_id
+            raw = self._raw_state(key)
+            state = "unavailable"
+            if raw is not None and raw not in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+                state = "on" if self._is_device_on(device) else "off"
+            measured = self._read_power(device.power_sensor) if device.power_sensor else None
+            estimate = self._estimated_power(device)
+            observed = parse_power(self.observed_power.get(key)) or 0
+            if state == "on" and measured is not None and measured > 0:
+                observed = measured
+            result.append({
+                "entity_id": key, "name": device.name, "priority": device.priority,
+                "enabled": device.enabled, "entity_type": device.entity_type,
+                "state": state, "shed_by_loadmanager": key in queued,
+                "power_sensor": device.power_sensor, "measured_w": measured,
+                "estimated_w": estimate or None, "power_w": max(estimate, observed) or None,
+            })
+        return result
+
+    @property
+    def shedding_candidate(self) -> Device | None:
+        """Same selection as the next shedding step, without issuing a command."""
+        if not self.is_active or self.pending_command or self.zone not in (ZONE_YELLOW, ZONE_RED):
+            return None
+        return select_next_to_switch_off(self.devices, self.devices_switched_off, self._is_device_on)
 
     @property
     def shed_devices(self) -> list[Device]:

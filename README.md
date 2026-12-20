@@ -27,16 +27,17 @@ and entities.
 | Field | Current state |
 |---|---|
 | Maturity | 🟢 Stable — initial release |
-| Used in my homelab | Supervised switch/climate and two-load yellow/red trials passed at Lodi |
+| Physical validation | Supervised switch, climate and two-load trials on earlier versions |
 | Recommended for production | Supervised adoption; see limitations below |
 | Setup difficulty | 🟡 Intermediate; requires conservative device estimates and supervised testing |
 | Documentation | README and configuration reference |
-| Current version | `0.1.0` / GitHub tag `v0.1.0` |
+| Stable version | `0.1.0` / GitHub tag `v0.1.0` |
+| Development version | `0.2.0b1` · supervised beta testing pending |
 | Home Assistant | Minimum packaged version `2026.2.3`; automated runtime tests on that version |
 | Instances | One per Home Assistant |
 
 > [!WARNING]
-> This is the initial stable release, validated with supervised loads at Lodi.
+> The card and new sensors in 0.2.0b1 are awaiting supervised field tests.
 > Validate your own installation and device feedback before relying on automation. It can switch real loads and is not certified electrical
 > protection. The master starts **off** on a new installation. Never manage the
 > same loads with both loadManager and the AppDaemon Load Manager.
@@ -78,21 +79,16 @@ is available, even hours later. Both instantaneous and averaged power must leave
 room for its conservative estimate, followed by the configured continuous delay.
 If margin is lost, the final delay restarts. Stored shed loads survive a restart;
 restoration requires management enabled, valid readings and confirmed commands.
-Manually turning a shed load on removes it from the queue when observed.
+If a load is turned on manually, the controller removes it when it reaches
+the head of the restoration queue and the controller observes it running.
 
 No compatible/available power reading means no switching. An unconfirmed request
 blocks further commands until feedback or explicit, supervised recovery.
 
-Supervised Lodi trials on beta `0.1.0b3` confirmed Thermobagno was shed first
-with a second physical load running, both for yellow and red thresholds, and
-restored automatically in heating mode at 21 °C after power was freed. Consumption
-and physical operation were confirmed. The new countdown and intervention-detail
-sensors were also verified live on stable `0.1.0`: disconnection and restoration
-countdowns decreased on controller ticks, idle waits returned to 0 s, the
-restoration status distinguished waiting for power from countdown, and readable
-intervention details updated after both actions. Heater consumption returned
-to approximately 1570 W after restoration; these observations are HA state and
-meter readings, separate from the earlier user-confirmed physical trials.
+Supervised trials on `0.1.0b3` confirmed priority-based shedding at both
+thresholds and automatic restoration of the previous climate mode. On stable
+`0.1.0`, countdowns, restoration phases and intervention details were verified
+against entity feedback and meter readings.
 
 ## Load editor and language
 
@@ -117,6 +113,66 @@ Version 0.1.0 retains the beta 3 change to the old descending-priority conventio
 are normalized in ascending numeric order, then renumbered 1..N; review the new
 order before enabling management after upgrading. Unique IDs, settings and the
 persistent shed queue are retained. The stored event history is not rewritten.
+
+## Optional dashboard card in 0.2.0b1
+
+The beta bundles the card and editor with the integration. The stable 0.1.0
+download linked below does not include them. Back up your Home Assistant
+configuration and storage before testing an upgrade. Install the beta in
+`custom_components/loadmanager/`, restart Home Assistant and refresh the browser
+or companion app. No separate frontend installation or resource entry is required.
+
+1. Open a dashboard in edit mode and choose **Add card → Load Manager**.
+2. Select the loadManager device. A single device is detected automatically.
+3. Choose a title and layout. The full card lets you hide loads, controls and
+   history independently. The compact card opens a popup by default. Choose
+   inline expansion or enter a local dashboard view path for navigation.
+4. For a dashboard overview, select **Power summary**. Set the minimum height
+   (90 px by default, adjustable from 80 to 200 px). The card can grow if the
+   available width or font size requires wrapping. Tap and hold actions can
+   open a popup, expand the card or navigate to a local view. A long press
+   defaults to the tap action.
+5. Save the card. Configure loads, priorities and thresholds in the integration.
+
+To open a dedicated view on tap and show a popup on a half-second press,
+add a full card to the destination view first. Replace the sample path below
+with your view's local path.
+
+```yaml
+type: custom:loadmanager-card
+compact: power
+height: 90
+action: navigate
+path: /dashboard/loads
+hold_action: popup
+```
+
+The power summary displays instantaneous consumption, zone, the power bar,
+estimated available power and smoothed power. Use the existing compact layout
+(`compact: true`) for a short status message with intervention details.
+
+The editor and card follow the Home Assistant UI language (Italian or English).
+The card resolves entities from the selected device and their registry keys.
+Renaming a dashboard entity does not require editing YAML. When replacing a
+controlled appliance, update its entity reference in the integration.
+
+Example for a single instance, with controls hidden:
+
+```yaml
+type: custom:loadmanager-card
+show_controls: false
+```
+
+Hiding controls only affects this card. Home Assistant permissions still apply.
+The switches reflect confirmed states. Only turning off automatic management
+asks for confirmation, as it also pauses restoration.
+
+The managed loads sensor exposes configured loads in shedding order. Physical
+feedback, inclusion in management and queue membership are independent.
+The available margin sensor reports the distance to the effective yellow
+threshold. **Restoration uses a different budget.** Expand a waiting load to
+compare its expected watts with the remaining contracted capacity. See the
+[entity reference and example](docs/CONFIGURATION.md#dashboard-data) for details.
 
 ## Installation with Marketplace
 
@@ -162,8 +218,8 @@ reconfigure the loads under the new integration. Never run both integrations
 against the same loads.
 
 The legacy [AppDaemon/MQTT repository](https://github.com/issu-lab/load-manager)
-is superseded by this native integration. Its Lodi deployment has been removed;
-its source remains available for historical reference. Migration is manual.
+remains available for historical reference. Migration to the native integration
+is manual.
 
 ## Configuration and First Use
 
@@ -196,16 +252,17 @@ python3 -m pytest tests -o asyncio_mode=auto -p no:cacheprovider --timeout=30
 python3 scripts/validate_package.py
 ```
 
+Open `tests/card.html` in a browser to exercise the bundled card with synthetic states and intercepted service calls. The page sets `document.body.dataset.result` to `pass` on success.
+
 GitHub validation runs local package/unit checks, the isolated runtime suite,
-Hassfest and Marketplace validation. A deterministic release ZIP contains only
-files from `custom_components/loadmanager/`.
+Hassfest and Marketplace validation. A deterministic release ZIP includes
+the contents of `custom_components/loadmanager/` and the MIT license.
 
 ## Known Limitations and Safety
 
-- Physical validation at Lodi covers separate switch/climate cycles and two-load
-  trials with the heater alongside the room climate or water heater. Yellow/red
-  shedding and heater restoration passed with user confirmation. Consecutive
-  shedding of several loads, error conditions and extended operation remain unverified.
+- Physical tests covered individual switches, climate devices and two simultaneous
+  loads. Consecutive shedding of several loads, error conditions and extended
+  operation remain unverified.
 - State feedback is not independent proof of electrical switching.
 - Estimates and recent measurements do not guarantee an appliance's maximum
   consumption or startup surge; choose conservative estimates.

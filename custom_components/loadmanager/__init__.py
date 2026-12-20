@@ -5,9 +5,13 @@ No AppDaemon. No MQTT. Pure HA core APIs.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv
+from homeassistant.loader import async_get_integration
+from homeassistant.setup import async_when_setup
 
 from .const import DOMAIN, PLATFORMS
 from .controller import LoadManagerController
@@ -18,8 +22,21 @@ type LoadManagerConfigEntry = ConfigEntry[LoadManagerController]
 
 
 async def async_setup(hass: HomeAssistant, config: dict) -> bool:
-    """Register integration-wide pieces (none needed yet)."""
+    """Register the optional dashboard module once, outside entry reloads."""
+    async_when_setup(hass, "frontend", _async_register_card)
     return True
+
+
+async def _async_register_card(hass: HomeAssistant, _component: str) -> None:
+    """Expose just the bundled module. Headless systems need no frontend."""
+    from homeassistant.components.frontend import add_extra_js_url
+    from homeassistant.components.http import StaticPathConfig
+
+    version = (await async_get_integration(hass, DOMAIN)).version
+    url = f"/loadmanager/loadmanager-card-{version}.js"
+    path = Path(__file__).with_name("loadmanager-card.js")
+    await hass.http.async_register_static_paths([StaticPathConfig(url, str(path), True)])
+    add_extra_js_url(hass, url)
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: LoadManagerConfigEntry) -> bool:
