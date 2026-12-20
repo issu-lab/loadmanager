@@ -52,19 +52,33 @@ Initial-only essentials are `name`, `power_sensor`, `contracted_power`.
 | `contracted_power` | `3000` W | contracted power; thresholds are derived |
 | `yellow_factor` | `1.10` | yellow threshold = `contracted_power × yellow_factor` |
 | `red_factor` | `1.33` | red threshold = `contracted_power × red_factor` |
-| `hysteresis` | `50` W | anti-flicker around thresholds |
+| `hysteresis` | `50` W | maximum 10% of contracted power, default reduced for small contracts |
 | `timer_yellow_seconds` | `100` s | yellow persistence before shedding |
 | `timer_red_seconds` | `10` s | red persistence before shedding |
 | `delay_between_switchoff` | `5` s | minimum time between two disconnections |
 | `delay_restore_minutes` | `1` min | final restore delay once conditions hold |
-| `exponential_pause_base` | `5` s | backoff base `base × 2^(n-1)`, cap `900` s |
-| `loop_interval_seconds` | `5` s | evaluation interval (timer step) |
+| `exponential_pause_base` | `5` s | fixed initial pause, legacy key retained |
+| `loop_interval_seconds` | `5` s | evaluation interval |
+| `max_power_age` | `60` s | maximum age of total power reports, 15–3600 s |
+| `cycle_protection` | off | suspend individual loads after frequent restorations |
+| `suspension_minutes` | `60` min | duration shown only when protection is enabled |
 | `notification_service` | none | optional `notify` target |
 | `startup_limit` | `4` cycles | stabilisation before acting (~20 s) |
 
-Timers are in seconds and advance by `loop_interval_seconds`; minimum effective
-timer is **1 cycle**. Constants not exposed: moving-average size `4`; zone
-ordering; restoration safety.
+Threshold and final restoration timers use elapsed time from the first qualifying
+sample. Switching can occur on the first evaluation at or after the deadline.
+Gaps longer than two evaluation intervals reset timing and stabilization.
+The moving average covers four samples. The maximum report age uses Home
+Assistant's `last_reported`, including reports that repeat the same value.
+Choose an age longer than the sensor's usual reporting interval. Old hysteresis
+settings above the limit produce a warning and remain unchanged until edited.
+
+With frequent shedding protection enabled, the controller counts confirmed
+automatic restorations separately for each load. If it sheds the same load
+again after two restorations in the preceding 30 minutes, it records the
+suspension, resets that counter and skips the load during LIFO restoration.
+Manual activation remains possible. The deadline survives restarts. Expiry
+makes the load eligible for the usual checks and never forces a restart.
 
 **Contracted-power examples** (generic; not tied to any specific installation):
 
@@ -110,8 +124,9 @@ peaks** and is **not certified protection**.
   **`unavailable`**; **nothing is shed and nothing is restored**.
 - If the sensor goes offline **during a peak**, true power cannot be known; the
   system pauses safely. Physical protection (breaker) remains the last defence.
-- A load already powered on manually is removed from the shed list without action.
-- Shed-then-restore is **LIFO**; restore requires exponential pause + available
+- Each cycle checks the whole queue for external activation in any zone.
+  Active loads leave the queue with an `external` event and can be shed again.
+- Shed-then-restore is **LIFO**; restore requires a fixed pause + available
   power ≥ expected load power + final delay. Present power is the maximum of
   instantaneous consumption and moving average. Expected load power is the
   maximum of configured estimate and the latest positive reading while on,
@@ -125,13 +140,22 @@ peaks** and is **not certified protection**.
   before dispatch. Shed/restored accounting, events and notifications occur
   only once the entity reports the expected switch state or exact HVAC mode.
   This is **entity-state confirmation, not independent physical proof**.
-- While a command remains unconfirmed, all further switching is blocked, even
-  after restart. Service errors are treated as ambiguous; there is no automatic
-  resend. Inspect `pending_command` on the zone sensor or diagnostics. Turn off the
-  master, inspect the device and use **Configure → Resolve pending command**.
+- An unconfirmed command blocks all restorations. During continuous overload
+  the next eligible load can be shed after the inter-load delay. Each pending
+  load is excluded until confirmation or supervised recovery, even after restart.
+  After 30 seconds a persistent warning appears and the optional notification
+  target receives an alert. The zone sensor exposes `pending_commands` and
+  the oldest request as `pending_command`. Resolve one request at a time.
+  Turn off the master, inspect the device and use **Configure → Resolve pending command**.
   Confirming accepts the known entity state without sending commands. A still-off
   load stays queued. Unknown/unavailable state cannot be acknowledged.
   The master stays off until explicitly enabled again.
+- Measurements stay in memory between evaluations. Changes to observed load
+  power alone are saved at most every five minutes and flushed at shutdown.
+  Queue, command, event and mode changes trigger immediate atomic saves.
+  A failed intent write prevents dispatch. Storage recovery allows automatic
+  control to resume unless an uncertain command still needs confirmation.
+  Check `storage_error`, `power_error` and `invalid_hysteresis` on the zone sensor.
 - Concurrent scheduled cycles cannot dispatch duplicate commands.
 - Restoration timing is **not** shortened in aggressive mode.
 - **Not certified electrical protection.**
@@ -158,17 +182,16 @@ One device per instance. Native platforms:
 - [**Margine disponibile**](#dashboard-data) (`<entry>_available_margin`) — distance to yellow in W.
 - **Carichi Distaccati** (`<entry>_shed_devices`) — count + list of shed entities/devices.
 - **Ultimo evento carichi** (`<entry>_last_event`) — translated enum `none`,
-  `shed`, `restored`; attributes `device`, `disconnection_order`, `timestamp`,
+  `shed`, `restored`, `external`; attributes `device`, `disconnection_order`, `timestamp`,
   `reason`, and structured `events` (latest 20 records). This replaces the
   former multiline sensor text. Raw event identifiers remain stable.
 - **Attesa soglia di distacco** (`<entry>_disconnection_countdown`) — remaining
-  threshold time in seconds, **0 s** outside a threshold countdown or while a
-  command awaits confirmation. Inter-load delay and device feedback may add time.
+  threshold time or inter-load delay during an unconfirmed disconnection. Inter-load delay and device feedback may add time.
 - **Attesa ripristino** (`<entry>_restoration_countdown`) — seconds remaining in
-  the current safety backoff or final continuous restore delay; **0 s** when no
+  the current fixed pause or suspension or final continuous restore delay; **0 s** when no
   timed phase is active. It does not predict when sufficient power will return.
 - **Stato ripristino** (`<entry>_restoration_status`) — translated explanation:
-  idle, waiting for power, safety backoff, final countdown, unavailable load or
+  idle, waiting for power, fixed pause or suspension, final countdown, unavailable load or
   readings, stabilization, or pending command. Attributes identify the next
   LIFO load and remaining seconds.
 - **Dettaglio ultimo intervento** (`<entry>_intervention_detail`) — directly visible
@@ -182,7 +205,7 @@ A zero restore countdown must be read with **Stato ripristino**: it can mean
 no queued load or an indefinite wait for available power, not permission to switch.
 
 **Event** (`event`)
-- **Eventi Carichi** (`<entry>_events`) — native event `shed` / `restored`
+- **Eventi Carichi** (`<entry>_events`) — native event `shed` / `restored` / `external`
   (`device`, `priority`, `power`, `reason`). No MQTT. Names, status and event
 labels are Italian for Italian UI users, otherwise English fallback. Entity
 unique IDs are unchanged; newly created entity IDs follow translated names.
@@ -205,6 +228,7 @@ loads:
     entity_type: switch
     state: "off"
     shed_by_loadmanager: true
+    suspended_seconds: 0
     measured_w: 0
     estimated_w: 1200
     power_w: 1200
@@ -232,7 +256,7 @@ The disconnection countdown identifies a candidate with `entity_id` and
 `missing_w` for the next eligible load. For example, with 3000 W contracted,
 2100 W instantaneous and 2000 W smoothed, 900 W remain for restoration.
 A 1200 W load needs another 300 W. The card shows the deficit when power is
-the blocking condition. Backoff and the final delay are distinct phases.
+the blocking condition. The initial pause and the final delay are distinct phases.
 
 The log stores up to 20 confirmed interventions, newest first. The card shows
 the latest intervention when collapsed, five when expanded and up to 20 on
@@ -246,7 +270,7 @@ factors, `hysteresis`, `loop_interval`, `delay_*`, `exponential_pause_base`,
 current `zone`, `mode`, `is_active`, `aggressive`, `pending_command`,
 last observed per-load power, `real_power`,
 `average_power`, `devices_switched_off`, managed `devices` (name, entity,
-type, priority, power sensor, estimated power, enabled), `restore` backoff
+type, priority, power sensor, estimated power, enabled), `restore` pause
 state, `saved_climate_modes`, event history. Secrets (e.g. notification target)
 are excluded. (Draft: `repairs` not yet implemented.)
 
@@ -287,7 +311,7 @@ undo confirmed load accounting. No outbound notification is sent during setup.
 4. If the expected state is present, accounting is confirmed. Otherwise the
    unresolved request is cleared without a success event or retry; an off load
    stays in the shed queue. An unavailable/missing state cannot be acknowledged.
-5. Re-enable the master only when ready; startup and restore readiness restart.
+5. Repeat for each remaining command. Re-enable the master only when ready; startup and restore readiness restart.
 
 No reset/recovery action sends a command to a device. Entity feedback is not
 independent physical proof; check the device before acknowledging.
@@ -308,3 +332,14 @@ the frontend to the latest-event state and its individual attributes, not to
 arbitrary text inside the raw history list. The runtime diagnostic zone remains
 `unavailable` for missing power; its display sensor now exposes the translatable
 `power_unavailable` value instead of Home Assistant's reserved unavailable state.
+
+
+## Returning to the previous beta
+
+Before upgrading, keep a Home Assistant backup with the previous integration
+and its storage. Disable automatic management and verify all loads and pending
+requests before downgrading. The previous beta understands only the oldest
+pending request and has no per-load suspension. Resolve outstanding commands
+first. Restore code and storage together from the matching backup if needed.
+After restart, verify actual device states and the queue before re-enabling
+automatic management.

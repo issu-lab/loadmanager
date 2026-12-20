@@ -117,7 +117,7 @@ function meter(data, t, w, summary = null) {
 
 function progress(data, t, w) {
   const result = new Map();
-  if (data.automation?.state !== "on" || data.zone.attributes.pending_command) return result;
+  if (data.automation?.state !== "on") return result;
   const stop = data.disconnection_countdown;
   if (valid(stop) && stop.attributes.entity_id && ["red","yellow"].includes(data.zone.state)) {
     result.set(stop.attributes.entity_id, {
@@ -169,6 +169,8 @@ function logRows(events, t, w, locale, timeZone, expanded, all) {
   const date = new Intl.DateTimeFormat(locale, {timeZone,day:"2-digit",month:"2-digit",year:"numeric"});
   const clock = new Intl.DateTimeFormat(locale, {timeZone,hour:"2-digit",minute:"2-digit"});
   const reasons = {
+    external:t("Fuori gestione","External control"),
+    cycle_protection:t("Ripristino sospeso per distacchi frequenti","Restoration suspended after frequent shedding"),
     red_threshold:t("Soglia rossa superata","Red threshold exceeded"),
     yellow_threshold:t("Soglia gialla superata","Yellow threshold exceeded"),
     power_available:t("Potenza disponibile","Power available")
@@ -176,8 +178,8 @@ function logRows(events, t, w, locale, timeZone, expanded, all) {
   return events.slice(0,expanded ? all ? 20 : 5 : 1).map(e => {
     const when = new Date(Number(e.timestamp)*1000);
     const time = (date.format(when) === date.format(new Date()) ? "" : date.format(when)+" · ") + clock.format(when);
-    const restore = e.type === "RIACCENSIONE";
-    const title = (restore ? t("Ripristino","Restored") : t("Distacco","Shed")) + " · " + escapeText(e.device);
+    const restore = e.type === "RIACCENSIONE" || e.type === "EXTERNAL";
+    const title = (e.type === "EXTERNAL" ? t("Riaccensione esterna","External activation") : restore ? t("Ripristino","Restored") : t("Distacco","Shed")) + " · " + escapeText(e.device);
     const reason = reasons[e.reason] || t("Motivo non registrato","Reason not recorded");
     if (!expanded) return `${time} · ${title} · ${reason}`;
     const tone = restore ? "green" : e.reason === "red_threshold" ? "red" : "yellow";
@@ -409,11 +411,22 @@ class LoadManagerCard extends HTMLElement {
       !enabled.length ? t("Nessun carico abilitato","No enabled loads") :
       counts.filter(([n])=>n).map(([n,label])=>n+" "+label).join(" · ");
     const warnings = [];
-    const pending = data.zone.attributes.pending_command;
-    if (pending) {
+    const attr = data.zone.attributes;
+    if (attr.storage_error) warnings.push(t("Salvataggio fallito · Interventi sospesi","Storage failed · Actions paused"));
+    if (attr.power_error) warnings.push(t("Potenza assente o non aggiornata","Power missing or stale"));
+    if (attr.invalid_hysteresis) warnings.push(t("Isteresi superiore al 10%","Hysteresis exceeds 10%"));
+    for (const pending of attr.pending_commands || (attr.pending_command ? [attr.pending_command] : [])) {
       const device = loads.find(d=>d.entity_id===pending.entity_id);
-      warnings.push(escapeText(device?.name || pending.entity_id) +
-        t(" · Comando in attesa di conferma. Altri interventi sospesi."," · Awaiting command confirmation. Further actions paused."));
+      const status = pending.uncertain ? t("Verifica manuale necessaria","Manual check required") :
+        pending.warned ? t("Nessuna conferma dopo 30 s","No confirmation after 30 s") :
+        t("In attesa di conferma","Awaiting confirmation");
+      warnings.push(escapeText(device?.name || pending.entity_id) + " · " + status +
+        t(" · Ripristini sospesi"," · Restorations paused"));
+    }
+    for (const load of loads) {
+      if (load.suspended_seconds > 0) phases.set(load.entity_id, {
+        text:t("Ripristino sospeso","Restoration suspended")+" · "+Math.ceil(load.suspended_seconds/60)+" min"
+      });
     }
     if (zone === "power_unavailable") warnings.push(t("Potenza non disponibile · Interventi sospesi","Power unavailable · Actions paused"));
     else if (zone === "off") warnings.push(t("Distacco e ripristino sospesi","Shedding and restoration paused"));
@@ -437,7 +450,7 @@ class LoadManagerCard extends HTMLElement {
     const popup = cfg.compact && this.expanded && this.openBehavior !== "expand";
     let content;
     if (compact && cfg.compact === "power") {
-      content = meter(data,t,w,{height:cfg.height,zone:zoneLabel,error:this.pathError});
+      content = meter(data,t,w,{height:cfg.height,zone:warnings.length ? "⚠ "+zoneLabel : zoneLabel,error:this.pathError});
     } else if (compact) {
       const margin = watts(data.available_margin);
       const info = warnings[0] || actions[0] || (queued.length ? t("In coda · ","Queued · ")+queued.length :

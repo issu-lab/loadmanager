@@ -1,9 +1,9 @@
 # loadManager roadmap
 
-## 0.2.0b1 — Supervised acceptance
+## 0.2.0b2 — Supervised acceptance
 
 - [ ] Back up configuration and persistent storage. Verify the upgrade from
-  0.1.0, existing identities, recovery procedure and a single card registration
+  0.1.0 and 0.2.0b1, existing identities, recovery procedure and a single card registration
   after reloads and restarts.
 - [ ] Verify device selection, renamed entities, section visibility, compact
   actions and popup behavior on phone, tablet and desktop in Home Assistant.
@@ -12,6 +12,10 @@
   canceled peaks, multi-load shedding, aggressive mode, manual overrides,
   LIFO restoration, power deficit, interrupted delays and restart with a
   queued load. Check absent readings and unconfirmed commands safely.
+- [ ] Check the total sensor reporting cadence, stale-reading warning and
+  automatic recovery. Use simulated loads to verify late confirmations,
+  the 30-second alert, per-load suspension across restart and recovery
+  with multiple pending commands before any supervised appliance tests.
 - [ ] Verify the log, the latest five records and the full 20-event history.
 
 ## Stable 0.2.0

@@ -42,6 +42,23 @@ try {
   const toggle=key=>el('[data-switch="'+key+'"]').click();
   card.setConfig({});
   card.hass=hass();
+  const normalZone = states["sensor.renamed_zone"];
+  loads[0].suspended_seconds=3598;
+  set("restoration_status","suspended",{entity_id:"switch.a"});
+  set("zone","green",{...normalZone.attributes,storage_error:true,
+    pending_commands:[{entity_id:"switch.b",warned:true},{entity_id:"switch.c"}]});
+  card.hass=hass();
+  check(el(".load").innerText.includes("Ripristino sospeso · 60 min"),"Visible suspension");
+  check(el("ha-card").innerText.includes("Kitchen · Nessuna conferma dopo 30 s") &&
+    el("ha-card").innerText.includes("Oven · In attesa") &&
+    el("ha-card").innerText.includes("Salvataggio fallito"),"Pending and storage warnings");
+  card.setConfig({compact:"power"});
+  check(el(".power-summary").innerText.includes("⚠"),"Compact warning");
+  card.setConfig({});
+  states["sensor.renamed_zone"]=normalZone;
+  delete loads[0].suspended_seconds;
+  set("restoration_status","waiting_power",{entity_id:"switch.a",expected_w:1200,available_w:900,missing_w:300});
+  card.hass=hass();
   check(el(".watts").textContent==="2.100 W","Power conversion");
   check(el(".load").innerText.includes("Boiler <x>")&&!el("x"),"Escaped name");
   check(el(".phase").innerText.includes("300 W"),"Restore budget");

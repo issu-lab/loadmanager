@@ -32,12 +32,12 @@ and entities.
 | Setup difficulty | 🟡 Intermediate; requires conservative device estimates and supervised testing |
 | Documentation | README and configuration reference |
 | Stable version | `0.1.0` / GitHub tag `v0.1.0` |
-| Development version | `0.2.0b1` · supervised beta testing pending |
+| Development version | `0.2.0b2` · supervised beta testing pending |
 | Home Assistant | Minimum packaged version `2026.2.3`; automated runtime tests on that version |
 | Instances | One per Home Assistant |
 
 > [!WARNING]
-> The card and new sensors in 0.2.0b1 are awaiting supervised field tests.
+> The card and new sensors in 0.2.0b2 are awaiting supervised field tests.
 > Validate your own installation and device feedback before relying on automation. It can switch real loads and is not certified electrical
 > protection. The master starts **off** on a new installation. Never manage the
 > same loads with both loadManager and the AppDaemon Load Manager.
@@ -69,7 +69,7 @@ moving average; red decisions use instantaneous normalized consumption. Export
 remains visible as a negative reading but counts as zero for control decisions.
 After startup stabilization and a persistence timer, the active load with the lowest disconnection-order number is requested off. State and events are updated only after entity feedback.
 
-Restoration checks the most recently shed load first. It requires a backoff,
+Restoration checks the most recently shed eligible load first. It requires a fixed pause,
 available power for the expected load, and a continuous final delay. Both present
 and averaged consumption are checked. Zero consumption while a load is off is
 never treated as its expected running power.
@@ -79,11 +79,21 @@ is available, even hours later. Both instantaneous and averaged power must leave
 room for its conservative estimate, followed by the configured continuous delay.
 If margin is lost, the final delay restarts. Stored shed loads survive a restart;
 restoration requires management enabled, valid readings and confirmed commands.
-If a load is turned on manually, the controller removes it when it reaches
-the head of the restoration queue and the controller observes it running.
+Every cycle checks the full queue. A load turned on externally leaves the
+queue and can be shed again. The log distinguishes external activation from
+automatic restoration.
 
-No compatible/available power reading means no switching. An unconfirmed request
-blocks further commands until feedback or explicit, supervised recovery.
+**Advanced settings** include a maximum age for total power reports (60 seconds
+by default). Missing or stale power pauses switching. Optional frequent shedding
+protection suspends restoration of a single load for 60 minutes by default
+when it is shed again after two automatic restorations in the last 30 minutes.
+Other eligible loads can still return. The duration is configurable.
+
+Pending commands survive restarts. An unconfirmed request blocks restoration.
+During sustained overload, loadManager can shed the next eligible load once
+the inter-load delay has passed. It never retries an unresolved command.
+After 30 seconds it warns in Home Assistant and through the configured
+notification target. Failed storage writes pause automatic actions.
 
 Supervised trials on `0.1.0b3` confirmed priority-based shedding at both
 thresholds and automatic restoration of the previous climate mode. On stable
@@ -104,7 +114,7 @@ Entity names, status labels and event labels follow the user's Home Assistant
 language: Italian or English fallback. The latest-event sensor uses a translated
 state with separate load/reason/time attributes; raw history remains structured.
 Separate disconnection and restoration countdowns show **0 s** at rest. A restore
-status explains waits for power, safety backoff and the final delay. A dedicated
+status explains waits for power, the fixed pause and the final delay. A dedicated
 latest-intervention detail sensor shows the action, load, order, reason and local
 time directly in its state. Countdown updates follow controller ticks and do not
 guarantee a physical switching instant.
@@ -114,7 +124,7 @@ are normalized in ascending numeric order, then renumbered 1..N; review the new
 order before enabling management after upgrading. Unique IDs, settings and the
 persistent shed queue are retained. The stored event history is not rewritten.
 
-## Optional dashboard card in 0.2.0b1
+## Optional dashboard card in 0.2.0b2
 
 The beta bundles the card and editor with the integration. The stable 0.1.0
 download linked below does not include them. Back up your Home Assistant
@@ -266,7 +276,7 @@ the contents of `custom_components/loadmanager/` and the MIT license.
 - State feedback is not independent proof of electrical switching.
 - Estimates and recent measurements do not guarantee an appliance's maximum
   consumption or startup surge; choose conservative estimates.
-- Unconfirmed commands deliberately block further actions. Turn the master off,
+- To resolve an unconfirmed command manually, turn the master off,
   inspect the device, then use **Configure → Resolve pending command**.
 - No automatic migration from AppDaemon or the old draft domain.
 - One instance only; editing loads is blocked while loads are shed or a command is pending.
