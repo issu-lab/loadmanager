@@ -87,7 +87,7 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
         c = self.controller
         self.states["switch.heater"].state = "off"
         c.devices_switched_off = ["switch.heater"]
-        c.restore_logic.ready_since["switch.heater"] = 0
+        c.restore_logic.ready_since["switch.heater"] = adapter.monotonic() - 61
         return c
 
     async def confirm(self, domain, service, data):
@@ -284,7 +284,7 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
         self.effect = self.confirm
         await c._switch_off_step()
         self.assertEqual(c.saved_climate_modes["climate.room"], "cool")
-        c.restore_logic.ready_since["climate.room"] = 0
+        c.restore_logic.ready_since["climate.room"] = adapter.monotonic() - 61
         c.restore_logic.rejection_history.clear()
         await c._restore_step(100)
         self.assertEqual(self.states["climate.room"].state, "cool")
