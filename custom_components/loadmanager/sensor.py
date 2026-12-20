@@ -53,7 +53,11 @@ class ZoneSensor(LoadManagerEntity, SensorEntity):
     def extra_state_attributes(self) -> dict:
         sm = self._controller.state_manager
         return {
-            "pending_command": self._controller.pending_command,
+            "pending_command": dict(self._controller.pending_command or {}) or None,
+            "pending_commands": [dict(cmd) for cmd in self._controller.pending_commands.values()],
+            "storage_error": self._controller.storage_error,
+            "power_error": self._controller.power_error,
+            "invalid_hysteresis": self._controller.invalid_hysteresis,
             "yellow_timer": sm.yellow_timer,
             "red_timer": sm.red_timer,
             "yellow_threshold": sm.yellow_threshold,
@@ -172,13 +176,15 @@ class LastEventSensor(LoadManagerEntity, SensorEntity):
         super().__init__(controller, "last_event", "Registro Eventi")
 
     _attr_device_class = SensorDeviceClass.ENUM
-    _attr_options = ["none", "shed", "restored"]
+    _attr_options = ["none", "shed", "restored", "external"]
 
     @property
     def native_value(self) -> str:
         events = self._controller.event_log.events
         if not events:
             return "none"
+        if events[0].type == "EXTERNAL":
+            return "external"
         return "shed" if events[0].type == "DISTACCO" else "restored"
 
     @property
@@ -204,8 +210,10 @@ class DisconnectionCountdownSensor(LoadManagerEntity, SensorEntity):
     @property
     def native_value(self) -> float | None:
         c = self._controller
-        if not c.is_active or c.pending_command:
+        if not c.is_active or c.blocked or c.pending_command and not c.shedding_candidate:
             return 0
+        if c.awaiting_shed and c._last_dispatch is not None:
+            return max(0, math.ceil(c.delay_between_switchoff - (time.monotonic() - c._last_dispatch)))
         sm = c.state_manager
         if c.zone == ZONE_RED:
             return max(0, sm.timer_red_seconds - sm.red_timer)
@@ -228,7 +236,10 @@ def _restoration_progress(c) -> tuple[str, int, str | None]:
         return "pending_command", 0, c.pending_command.get("entity_id")
     if not c.devices_switched_off:
         return "idle", 0, None
-    entity_id = c.devices_switched_off[-1]
+    entity_id = c.restore_candidate
+    if not entity_id:
+        key = min(c.devices_switched_off, key=c.suspended.get)
+        return "suspended", max(0, math.ceil(c.suspended[key] - time.time())), key
     device = c._device_by_entity_id(entity_id)
     if c.zone in ("unavailable", "startup") or c.average_power is None or c.normalized_power is None:
         return "power_unavailable", 0, entity_id
@@ -244,7 +255,7 @@ def _restoration_progress(c) -> tuple[str, int, str | None]:
     now = time.time()
     last_off = logic.rejection_history.get(entity_id)
     if last_off:
-        remaining = logic.calculate_exponential_pause(int(last_off["count"])) - (now - float(last_off["timestamp"]))
+        remaining = logic.exponential_pause_base - (now - float(last_off["timestamp"]))
         if remaining > 0:
             return "backoff", math.ceil(remaining), entity_id
     if max(c.average_power, c.normalized_power) + power > logic.contracted_power:
@@ -252,7 +263,7 @@ def _restoration_progress(c) -> tuple[str, int, str | None]:
     ready = logic.ready_since.get(entity_id)
     if ready is None:
         return "checking", 0, entity_id
-    return "countdown", max(0, math.ceil(logic.delay_restore_minutes * 60 - (now - ready))), entity_id
+    return "countdown", max(0, math.ceil(logic.delay_restore_minutes * 60 - (time.monotonic() - ready))), entity_id
 
 
 class RestorationCountdownSensor(LoadManagerEntity, SensorEntity):
@@ -279,7 +290,7 @@ class RestorationStatusSensor(LoadManagerEntity, SensorEntity):
 
     _attr_device_class = SensorDeviceClass.ENUM
     _attr_options = ["off", "idle", "pending_command", "power_unavailable",
-                     "load_unavailable", "waiting_power", "backoff", "checking", "countdown"]
+                     "suspended", "load_unavailable", "waiting_power", "backoff", "checking", "countdown"]
     _attr_icon = "mdi:power-plug-outline"
 
     def __init__(self, controller) -> None:
@@ -322,7 +333,11 @@ class InterventionDetailSensor(LoadManagerEntity, SensorEntity):
         event = events[0]
         label = ("Distacco" if event.type == "DISTACCO" else "Ripristino") if italian else (
             "Disconnected" if event.type == "DISTACCO" else "Restored")
+        if event.type == "EXTERNAL":
+            label = "Riaccensione esterna" if italian else "External activation"
         reasons = {
+            "external": ("fuori gestione", "external control"),
+            "cycle_protection": ("ripristino sospeso", "restoration suspended"),
             "red_threshold": ("soglia rossa", "red threshold"),
             "yellow_threshold": ("soglia di attenzione", "attention threshold"),
             "power_available": ("potenza disponibile", "power available"),

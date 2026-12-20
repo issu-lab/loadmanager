@@ -72,18 +72,19 @@ class TestStateManager(unittest.TestCase):
 
     def test_timers_clamped_and_reset(self):
         sm = core.StateManager(contracted_power=3000, timer_yellow_seconds=10, timer_red_seconds=10, loop_interval=5)
-        sm.increment_yellow_timer(); sm.increment_yellow_timer(); sm.increment_yellow_timer()
+        self.assertTrue(sm.update_timer(core.ZONE_YELLOW, 15))
         self.assertEqual(sm.yellow_timer, 10)
         sm.reset_yellow_timer()
         self.assertEqual(sm.yellow_timer, 0)
-        sm.increment_red_timer(); sm.increment_red_timer(); sm.increment_red_timer()
+        self.assertTrue(sm.update_timer(core.ZONE_RED, 15))
         self.assertEqual(sm.red_timer, 10)
         sm.reset_red_timer()
         self.assertEqual(sm.red_timer, 0)
 
     def test_unavailable_reset(self):
         sm = core.StateManager(contracted_power=3000)
-        sm.increment_yellow_timer(); sm.increment_red_timer(); sm.current_zone = core.ZONE_RED
+        sm.update_timer(core.ZONE_RED, 5)
+        sm.current_zone = core.ZONE_RED
         sm.reset_for_unavailable()
         self.assertEqual((sm.yellow_timer, sm.red_timer, sm.current_zone), (0, 0, core.ZONE_GREEN))
 
@@ -119,12 +120,15 @@ class TestSwitchOff(unittest.TestCase):
 
 
 class TestRestoreLogic(unittest.TestCase):
-    def test_exponential_pause(self):
-        rl = core.RestoreLogic(contracted_power=3000, exponential_pause_base=5)
-        self.assertEqual(rl.calculate_exponential_pause(1), 5)
-        self.assertEqual(rl.calculate_exponential_pause(2), 10)
-        self.assertEqual(rl.calculate_exponential_pause(3), 20)
-        self.assertEqual(rl.calculate_exponential_pause(99), 900)  # cap
+    def test_fixed_pause_even_after_repeated_shedding(self):
+        rl = core.RestoreLogic(exponential_pause_base=5)
+        dev = make_device(estimated_power=1000)
+        for _ in range(10):
+            rl.report_switch_off(dev, 100)
+        rl.is_safe_to_restore(dev, 100, 1000, 104)
+        self.assertFalse(rl.ready_since)
+        rl.is_safe_to_restore(dev, 100, 1000, 105)
+        self.assertEqual(rl.ready_since[dev.entity_id], 105)
 
     def test_full_sequence_pause_power_delay(self):
         rl = core.RestoreLogic(contracted_power=3000, delay_restore_minutes=1, exponential_pause_base=5)
@@ -132,7 +136,7 @@ class TestRestoreLogic(unittest.TestCase):
         t0 = 1000.0
         rl.report_switch_off(dev, t0)
 
-        # 1) within exponential pause -> no
+        # 1) within fixed pause -> no
         self.assertFalse(rl.is_safe_to_restore(dev, current_power=100, device_power=1000, now=t0 + 1))
         # 2) pause passed, but not enough power -> no (and ready_since reset)
         self.assertFalse(rl.is_safe_to_restore(dev, current_power=2500, device_power=1000, now=t0 + 10))

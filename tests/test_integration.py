@@ -143,6 +143,7 @@ async def test_real_state_confirmation_controls_shed_bookkeeping(hass: HomeAssis
     assert controller.devices_switched_off == []
     assert controller.event_log.events == []
     await controller._switch_off_step()
+    await hass.async_block_till_done()
     assert len(calls) == 1
     hass.states.async_set("switch.simulated", "off")
     await controller.async_tick()
@@ -172,6 +173,7 @@ async def test_real_runtime_does_not_restore_using_zero_watts(hass: HomeAssistan
 
     hass.services.async_register("switch", "turn_on", record)
     await controller.async_tick()
+    await hass.async_block_till_done()
     assert controller.real_power == 2900
     assert calls == []
     assert controller.devices_switched_off == ["switch.simulated"]
@@ -195,9 +197,9 @@ async def test_enum_states_countdown_and_event_reason(hass):
     c.zone = 'yellow'
     c.state_manager.yellow_timer = 35
     assert timer.native_value == 65
-    c.pending_command = {'entity_id': 'switch.heater'}
+    c.pending_commands['switch.heater'] = {'entity_id': 'switch.heater', 'target': 'off'}
     assert timer.native_value == 0
-    c.pending_command = None
+    c.pending_commands.clear()
     c.event_log.add(Event(1000, 'DISTACCO', 'Heater', 1, 1500, 'yellow_threshold'))
     c._notify_entities()
     await hass.async_block_till_done()
@@ -237,7 +239,7 @@ async def test_restore_progress_and_visible_intervention(hass, monkeypatch):
     hass.states.async_set(device.entity_id, 'off')
     c.devices_switched_off.append(device.entity_id)
     from types import SimpleNamespace
-    monkeypatch.setattr('custom_components.loadmanager.sensor.time', SimpleNamespace(time=lambda: 1000))
+    monkeypatch.setattr('custom_components.loadmanager.sensor.time', SimpleNamespace(time=lambda: 1000, monotonic=lambda: 1000))
     c.restore_logic.report_switch_off(device, 998)
     assert status.native_value == 'backoff'
     assert timer.native_value == 3
@@ -263,10 +265,10 @@ async def test_restore_progress_and_visible_intervention(hass, monkeypatch):
     c.zone = 'green'
     hass.states.async_set(device.entity_id, 'unavailable')
     assert status.native_value == 'load_unavailable'
-    c.pending_command = {'entity_id': device.entity_id}
+    c.pending_commands[device.entity_id] = {'entity_id': device.entity_id, 'target': 'on'}
     assert status.native_value == 'pending_command'
     assert timer.native_value == 0
-    c.pending_command = None
+    c.pending_commands.clear()
     c.event_log.add(Event(1000, 'DISTACCO', 'Heater', 1, 1500, 'red_threshold'))
     hass.config.language = 'it'
     assert 'Distacco: Heater' in detail.native_value
@@ -349,7 +351,7 @@ async def test_frontend_module_survives_entry_reload(hass, monkeypatch):
     resource, = http.async_register_static_paths.await_args.args[0]
     assert Path(resource.path).name == "loadmanager-card.js"
     assert Path(resource.path).is_file()
-    assert resource.url_path == "/loadmanager/loadmanager-card-0.2.0b1.js"
+    assert resource.url_path == "/loadmanager/loadmanager-card-0.2.0b2.js"
     assert manager.urls == {resource.url_path}
 
 
@@ -372,3 +374,65 @@ async def test_card_served_by_ha_http(hass, hass_client_no_auth):
     assert response.status == 200
     assert "javascript" in response.content_type
     assert "customElements.define(tag,LoadManagerCard)" in await response.text()
+
+
+async def test_failed_ha_store_prevents_dispatch_and_recovers(hass, monkeypatch):
+    from homeassistant.helpers.storage import Store
+    from homeassistant.util.file import WriteError
+    from custom_components.loadmanager.controller import LoadManagerController
+
+    hass.states.async_set("sensor.house_power", "4500", {"unit_of_measurement": "W"})
+    hass.states.async_set("switch.test", "on")
+    c = LoadManagerController(hass, "storage", {**CONFIG, "devices": [
+        {"name": "Test", "entity_id": "switch.test", "estimated_power": 500}]})
+    c.is_active = True
+    calls = []
+
+    async def record(call):
+        calls.append(call)
+
+    async def fail(*args):
+        raise WriteError("simulated failure")
+
+    hass.services.async_register("switch", "turn_off", record)
+    with monkeypatch.context() as m:
+        m.setattr(Store, "_async_write_data", fail)
+        await c._switch_off_step()
+        assert c.storage_error and not calls and not c.pending_commands
+    await c.async_tick()
+    assert not c.storage_error and not calls
+    await c._switch_off_step()
+    await hass.async_block_till_done()
+    assert len(calls) == 1
+
+
+async def test_slow_device_handler_does_not_block_next_shed(hass):
+    import asyncio
+    from custom_components.loadmanager.controller import LoadManagerController
+
+    hass.states.async_set("sensor.house_power", "4500", {"unit_of_measurement": "W"})
+    devices = [{"name": name, "entity_id": f"switch.{name}", "priority": n}
+               for n, name in enumerate(("first", "second"), 1)]
+    for device in devices:
+        hass.states.async_set(device["entity_id"], "on")
+    c = LoadManagerController(hass, "slow", {**CONFIG, "devices": devices,
+                              "startup_limit": 0, "delay_between_switchoff": 0})
+    c.is_active = True
+    release = asyncio.Event()
+    calls = []
+
+    async def slow(call):
+        calls.append(call.data["entity_id"])
+        await release.wait()
+
+    hass.services.async_register("switch", "turn_off", slow)
+    try:
+        await c.async_tick()
+        c._zone_start -= 10
+        await asyncio.wait_for(c.async_tick(), 2)
+        await asyncio.wait_for(c.async_tick(), 2)
+        assert len(c.pending_commands) == 2
+    finally:
+        release.set()
+        await hass.async_block_till_done()
+    assert calls == ["switch.first", "switch.second"]

@@ -183,7 +183,7 @@ async def test_recovery_flow_requires_confirmation_and_master_off(hass):
     await hass.async_block_till_done()
     c = e.runtime_data
     await c.async_set_active(True)
-    c.pending_command = {"entity_id": "switch.heater", "target": "off", "expected_state": "off", "power": 1000}
+    c.pending_commands["switch.heater"] = {"entity_id": "switch.heater", "target": "off", "expected_state": "off", "power": 1000}
     result = await hass.config_entries.options.async_init(e.entry_id)
     result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "recovery"})
     result = await hass.config_entries.options.async_configure(result["flow_id"], {"confirm": False})
@@ -250,3 +250,20 @@ async def test_fractional_order_is_rejected_without_saving(hass):
     result = await hass.config_entries.options.async_configure(result['flow_id'], values)
     assert result['errors'] == {'base': 'invalid_order'}
     assert e.options['devices'][0]['priority'] == 5
+
+
+async def test_protection_duration_only_when_enabled(hass):
+    states(hass)
+    e = entry(hass, {"devices": [LOAD]})
+    options = hass.config_entries.options
+    flow = await options.async_init(e.entry_id)
+    fid = flow["flow_id"]
+    await options.async_configure(fid, {"next_step_id": "advanced"})
+    result = await options.async_configure(fid, {"contracted_power": 1000, "hysteresis": 120})
+    assert result["errors"] == {"base": "invalid_hysteresis"}
+    result = await options.async_configure(fid, {"contracted_power": 1000, "hysteresis": 100,
+                                                "cycle_protection": True, "max_power_age": 90})
+    assert result["step_id"] == "protection"
+    result = await options.async_configure(fid, {"suspension_minutes": 45})
+    assert result["type"] == "create_entry"
+    assert e.options["suspension_minutes"] == 45 and e.options["max_power_age"] == 90

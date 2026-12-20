@@ -71,8 +71,8 @@ def _number(min_value, step, unit=None, max_value=None):
 
 # --- advanced options menu (everything else, after setup) -------------------
 
-ADVANCED_SCHEMA = vol.Schema(
-    {
+def _advanced_schema(power):
+    return vol.Schema({
         vol.Optional(CONF_POWER_SENSOR): _power_entity_selector(),
         vol.Optional(CONF_CONTRACTED_POWER, default=DEFAULTS[CONF_CONTRACTED_POWER]): _number(50, 50, "W"),
         vol.Optional(CONF_TIMER_RED_SECONDS, default=DEFAULTS[CONF_TIMER_RED_SECONDS]): _number(1, 1, "s"),
@@ -86,9 +86,10 @@ ADVANCED_SCHEMA = vol.Schema(
         ),
         vol.Optional(CONF_YELLOW_FACTOR, default=DEFAULTS[CONF_YELLOW_FACTOR]): _number(1, 0.01, None, 2),
         vol.Optional(CONF_RED_FACTOR, default=DEFAULTS[CONF_RED_FACTOR]): _number(1, 0.01, None, 3),
-        vol.Optional(CONF_HYSTERESIS, default=DEFAULTS[CONF_HYSTERESIS]): _number(0, 1, "W"),
-    }
-)
+        vol.Optional(CONF_HYSTERESIS, default=min(50, power / 10)): _number(0, 1, "W", power / 10),
+        vol.Optional("max_power_age", default=60): _number(15, 1, "s", 3600),
+        vol.Optional("cycle_protection", default=False): selector.BooleanSelector(),
+    })
 
 # Managed loads are collected initially and editable from the options menu.
 # Aggressive mode needs no extra fields: it is derived from the NORMAL values
@@ -122,6 +123,8 @@ def _global_errors(hass, data):
         return {"base": "invalid_settings"}
     if data.get(CONF_RED_FACTOR, 1.33) <= data.get(CONF_YELLOW_FACTOR, 1.10):
         return {"base": "invalid_settings"}
+    if data.get(CONF_HYSTERESIS, 0) > data[CONF_CONTRACTED_POWER] / 10:
+        return {"base": "invalid_hysteresis"}
     error = _power_error(hass, data[CONF_POWER_SENSOR])
     return {CONF_POWER_SENSOR: error} if error else {}
 
@@ -261,9 +264,21 @@ class loadManagerOptionsFlow(config_entries.OptionsFlow):
             if not errors:
                 options = {**self.config_entry.options, **user_input}
                 options[CONF_NOTIFICATION_SERVICE] = user_input.get(CONF_NOTIFICATION_SERVICE)
+                if options.get("cycle_protection"):
+                    self._advanced_options = options
+                    return await self.async_step_protection()
                 return self.async_create_entry(data=options)
+            current = merged
         return self.async_show_form(step_id="advanced",
-            data_schema=self.add_suggested_values_to_schema(ADVANCED_SCHEMA, current), errors=errors)
+            data_schema=self.add_suggested_values_to_schema(_advanced_schema(current[CONF_CONTRACTED_POWER]), current), errors=errors)
+
+    async def async_step_protection(self, user_input=None):
+        if user_input is not None:
+            return self.async_create_entry(data={**self._advanced_options, **user_input})
+        minutes = self._advanced_options.get("suspension_minutes", 60)
+        return self.async_show_form(step_id="protection", data_schema=vol.Schema({
+            vol.Required("suspension_minutes", default=minutes): _number(1, 1, "min"),
+        }))
 
     def _draft_loads(self):
         if not hasattr(self, "_draft"):
@@ -377,16 +392,19 @@ class loadManagerOptionsFlow(config_entries.OptionsFlow):
         controller = getattr(self.config_entry, "runtime_data", None)
         if controller is None:
             return self.async_abort(reason="not_loaded")
-        if controller.pending_command is None:
+        if user_input is None:
+            self._recovery_command = controller.pending_command
+        if controller.pending_command is None or controller.pending_command is not self._recovery_command:
             return self.async_abort(reason="no_pending")
         errors = {}
         if user_input is not None:
             if not user_input.get("confirm"):
                 errors = {"base": "confirm_required"}
             else:
-                error = await controller.async_resolve_pending()
+                error = await controller.async_resolve_pending(self._recovery_command)
                 if error is None:
                     return self.async_abort(reason="recovery_complete")
                 errors = {"base": error}
         return self.async_show_form(step_id="recovery", errors=errors,
+            description_placeholders={"load": self._recovery_command["entity_id"]},
             data_schema=vol.Schema({vol.Required("confirm", default=False): selector.BooleanSelector()}))

@@ -49,7 +49,8 @@
       "invalid_settings": "La potenza deve essere positiva e il fattore rosso maggiore di quello giallo.",
       "duplicate_device": "Questa entità è già configurata.",
       "empty_name": "Inserisci un nome del carico.",
-      "invalid_order": "L’ordine deve essere un numero intero."
+      "invalid_order": "L’ordine deve essere un numero intero.",
+      "invalid_hysteresis": "Riduci l’isteresi nelle impostazioni avanzate al 10% della potenza contrattuale o meno."
     },
     "abort": {
       "already_configured": "È supportata una sola istanza.",
@@ -76,12 +77,14 @@
           "timer_yellow_seconds": "Attesa soglia gialla (s)",
           "delay_between_switchoff": "Intervallo fra distacchi (s)",
           "delay_restore_minutes": "Attesa di ripristino (min)",
-          "exponential_pause_base": "Pausa esponenziale iniziale (s)",
+          "exponential_pause_base": "Pausa fissa dopo il distacco",
           "loop_interval_seconds": "Intervallo di controllo (s)",
           "notification_service": "Destinazione notifiche",
           "yellow_factor": "Fattore soglia gialla",
           "red_factor": "Fattore soglia rossa",
-          "hysteresis": "Isteresi (W)"
+          "hysteresis": "Isteresi (massimo 10% della potenza contrattuale)",
+          "max_power_age": "Età massima della lettura di potenza",
+          "cycle_protection": "Protezione dai distacchi frequenti"
         }
       },
       "devices": {
@@ -915,9 +918,16 @@
       },
       "recovery": {
         "title": "Risolvi comando in attesa",
-        "description": "Disattiva prima la gestione automatica. Verifica fisicamente il dispositivo e il comando in attesa. La conferma accetta lo stato attuale senza inviare o ripetere comandi. Un carico spento rimane nella coda di ripristino.",
+        "description": "**{load}** · Disattiva prima la gestione automatica. Verifica fisicamente il dispositivo e il comando in attesa. La conferma accetta lo stato attuale senza inviare o ripetere comandi. Un carico spento rimane nella coda di ripristino.",
         "data": {
           "confirm": "Ho verificato fisicamente il dispositivo e confermo il suo stato"
+        }
+      },
+      "protection": {
+        "title": "Protezione dai distacchi frequenti",
+        "description": "Dopo due ripristini automatici dello stesso carico in 30 minuti, al distacco successivo il ripristino viene sospeso. Gli altri carichi restano gestiti.",
+        "data": {
+          "suspension_minutes": "Durata della sospensione"
         }
       }
     },
@@ -932,7 +942,9 @@
       "choose_load": "Seleziona un carico per le impostazioni avanzate.",
       "last_device": "Deve rimanere almeno un carico configurato.",
       "empty_name": "Inserisci un nome del carico.",
-      "invalid_order": "L’ordine deve essere un numero intero."
+      "invalid_order": "L’ordine deve essere un numero intero.",
+      "invalid_hysteresis": "Riduci l’isteresi nelle impostazioni avanzate al 10% della potenza contrattuale o meno.",
+      "storage_failed": "Salvataggio fallito. Verifica lo stato prima di riattivare la gestione."
     },
     "abort": {
       "loads_busy": "Prima di modificare i carichi, attendi il ripristino di quelli distaccati e la conferma dei comandi pendenti.",
@@ -986,7 +998,8 @@
         "state": {
           "none": "Nessun evento registrato",
           "shed": "Carico distaccato",
-          "restored": "Carico ripristinato"
+          "restored": "Carico ripristinato",
+          "external": "Riaccensione esterna"
         },
         "state_attributes": {
           "device": {
@@ -1001,7 +1014,9 @@
               "unspecified": "Non registrato",
               "red_threshold": "Soglia rossa superata",
               "yellow_threshold": "Soglia di attenzione superata",
-              "power_available": "Potenza disponibile per il ripristino"
+              "power_available": "Potenza disponibile per il ripristino",
+              "external": "Riaccensione esterna",
+              "cycle_protection": "Ripristino sospeso per distacchi frequenti"
             }
           }
         }
@@ -1021,9 +1036,10 @@
           "power_unavailable": "In attesa di letture valide e stabilizzazione",
           "load_unavailable": "Carico non disponibile per il ripristino",
           "waiting_power": "In attesa di potenza disponibile",
-          "backoff": "Pausa di sicurezza",
+          "backoff": "Pausa fissa",
           "checking": "Verifica delle condizioni di ripristino",
-          "countdown": "Ripristino in preparazione"
+          "countdown": "Ripristino in preparazione",
+          "suspended": "Ripristino sospeso"
         }
       },
       "intervention_detail": {
@@ -1046,7 +1062,8 @@
             "name": "Tipo di evento",
             "state": {
               "shed": "Carico distaccato",
-              "restored": "Carico ripristinato"
+              "restored": "Carico ripristinato",
+              "external": "Riaccensione esterna"
             }
           },
           "reason": {
@@ -1055,7 +1072,9 @@
               "unspecified": "Non registrato",
               "red_threshold": "Soglia rossa superata",
               "yellow_threshold": "Soglia di attenzione superata",
-              "power_available": "Potenza disponibile per il ripristino"
+              "power_available": "Potenza disponibile per il ripristino",
+              "external": "Riaccensione esterna",
+              "cycle_protection": "Ripristino sospeso per distacchi frequenti"
             }
           },
           "priority": {

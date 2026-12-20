@@ -18,26 +18,29 @@ async def async_setup_entry(hass, entry, async_add_entities) -> None:
 class LoadManagerEvent(LoadManagerEntity, EventEntity):
     """Fires native HA events instead of MQTT `registro_eventi`."""
 
-    _attr_event_types = [EVENT_SHED, EVENT_RESTORED]
+    _attr_event_types = [EVENT_SHED, EVENT_RESTORED, "external"]
 
     def __init__(self, controller) -> None:
         super().__init__(controller, "events", "Eventi Carichi")
         self._controller = controller
-        self._last_count = len(controller.event_log.events)
-        latest = controller.event_log.events[0] if controller.event_log.events else None
-        self._last_signature = (latest.type, latest.device, latest.timestamp) if latest else None
+        self._latest = controller.event_log.events[0] if controller.event_log.events else None
         controller.add_update_listener(self._on_update)
 
     def _on_update(self) -> None:
-        events = self._controller.event_log.events
-        if not events:
-            return
-        latest = events[0]
-        signature = (latest.type, latest.device, latest.timestamp)
-        if signature == self._last_signature:
-            return
-        self._last_signature = signature
+        # Several outstanding requests can receive feedback on the same tick.
+        fresh = []
+        for event in self._controller.event_log.events:
+            if event is self._latest:
+                break
+            fresh.append(event)
+        for event in reversed(fresh):
+            self._publish(event)
+            self._latest = event
+
+    def _publish(self, latest) -> None:
         event_type = EVENT_SHED if latest.type == "DISTACCO" else EVENT_RESTORED
+        if latest.type == "EXTERNAL":
+            event_type = "external"
         self._trigger_event(
             event_type,
             {

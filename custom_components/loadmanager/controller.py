@@ -14,11 +14,15 @@ Replaces every AppDaemon call from Load Manager v2.2:
 from __future__ import annotations
 
 import asyncio
+from copy import deepcopy
 import logging
+import math
 import time
+from time import monotonic
 from datetime import timedelta
 from typing import Any
 
+from homeassistant.components import persistent_notification
 from homeassistant.const import ATTR_ENTITY_ID, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.event import async_track_time_interval
@@ -46,6 +50,16 @@ from .core import (
 )
 
 _LOGGER = logging.getLogger(__name__)
+
+
+class VerifiedStore(Store):
+    """HA can log a failed write and return normally from async_save."""
+
+    written = False
+
+    async def _async_write_data(self, data):
+        await super()._async_write_data(data)
+        self.written = True
 
 
 class LoadManagerController:
@@ -79,7 +93,7 @@ class LoadManagerController:
             loop_interval=self.loop_interval,
             yellow_factor=float(config.get("yellow_factor", 1.10)),
             red_factor=float(config.get("red_factor", 1.33)),
-            hysteresis=float(config.get("hysteresis", 50.0)),
+            hysteresis=float(config.get("hysteresis", min(50, self.contracted_power / 10))),
         )
         self.restore_logic = RestoreLogic(
             contracted_power=self.contracted_power,
@@ -93,9 +107,23 @@ class LoadManagerController:
         self.saved_climate_modes: dict[str, str] = {}
         self.last_switchoff_time: float | None = None
         self.observed_power: dict[str, float] = {}
-        self.pending_command: dict[str, Any] | None = None
+        self.pending_commands: dict[str, dict] = {}
+        self.restores: dict[str, list[float]] = {}
+        self.suspended: dict[str, float] = {}
+        self._save_lock = asyncio.Lock()
+        self._saved = None
+        self._saved_at = 0.0
+        self._last_dispatch = None
+        self._last_sample = None
+        self._zone_start = None
+        self._continuing_overload = False
+        self._alerts = set()
+        self.storage_error = False
+        self.power_error = False
+        self.invalid_hysteresis = self.state_manager.hysteresis > self.contracted_power / 10
         self._tick_lock = asyncio.Lock()
         self._stopping = False
+        self._shutdown = False
         self.startup_counter: int = 0
         self.startup_limit: int = int(config.get("startup_limit", 4))
 
@@ -105,7 +133,7 @@ class LoadManagerController:
         self.average_power: float | None = None
         self.zone: str = ZONE_STARTUP
 
-        self._store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, f"{STORAGE_KEY}.{entry_id}")
+        self._store = VerifiedStore(hass, STORAGE_VERSION, f"{STORAGE_KEY}.{entry_id}", atomic_writes=True)
         self._unsub_time = None
         self._update_listeners: list = []
 
@@ -113,10 +141,18 @@ class LoadManagerController:
 
     async def async_start(self) -> None:
         await self._async_load_storage()
+        # Alerts survive a config-entry reload in Home Assistant.
+        for key in ("storage", "uncertain", "power", "hysteresis"):
+            persistent_notification.async_dismiss(self.hass, f"loadmanager_{self.entry_id}_{key}")
         self._unsub_time = async_track_time_interval(
             self.hass, self._async_tick, timedelta(seconds=self.loop_interval)
         )
         await self.async_tick()
+
+    async def async_shutdown(self, _event) -> None:
+        """HA defers Store writes to its final-write event during shutdown."""
+        self._shutdown = True
+        await self.async_stop()
 
     async def async_stop(self) -> None:
         self._stopping = True
@@ -124,7 +160,7 @@ class LoadManagerController:
             self._unsub_time()
             self._unsub_time = None
         async with self._tick_lock:
-            await self._async_save_storage()
+            await self._async_save_storage(force=True)
 
     def add_update_listener(self, listener) -> None:
         self._update_listeners.append(listener)
@@ -147,22 +183,91 @@ class LoadManagerController:
         self.restore_logic.restore_from_dict(data.get("restore", {}))
         self.restore_logic.clear_ready_since()
         self.observed_power = dict(data.get("observed_power", {}))
-        self.pending_command = data.get("pending_command")
+        legacy = data.get("pending_command")
+        commands = data.get("pending_commands", [legacy] if legacy else [])
+        self.pending_commands = {cmd["entity_id"]: cmd for cmd in commands}
+        if self.last_switchoff_time is not None:
+            self._last_dispatch = monotonic() - max(0, time.time() - self.last_switchoff_time)
+        if self.config.get("cycle_protection"):
+            self.restores = data.get("restores", {})
+            self.suspended = data.get("suspended", {})
+        self._saved = deepcopy(data)
+        self._saved_at = monotonic()
 
-    async def _async_save_storage(self) -> None:
-        await self._store.async_save(
-            {
+    @property
+    def pending_command(self):
+        return next(iter(self.pending_commands.values()), None)
+
+    def _alert(self, key, active, it="", en=""):
+        if active == (key in self._alerts):
+            return
+        uid = f"loadmanager_{self.entry_id}_{key}"
+        if active:
+            self._alerts.add(key)
+            message = it if self.hass.config.language == "it" else en
+            persistent_notification.async_create(self.hass, message, "loadManager", uid)
+        else:
+            self._alerts.discard(key)
+            persistent_notification.async_dismiss(self.hass, uid)
+
+    async def _async_save_storage(self, *, force=False) -> bool:
+        async with self._save_lock:
+            data = deepcopy({
                 "is_active": self.is_active,
                 "aggressive": self.aggressive,
                 "devices_switched_off": self.devices_switched_off,
                 "saved_climate_modes": self.saved_climate_modes,
                 "last_switchoff_time": self.last_switchoff_time,
                 "events": self.event_log.as_list(),
-                "restore": self.restore_logic.as_dict(),
+                "restore": {"rejection_history": self.restore_logic.rejection_history},
                 "observed_power": self.observed_power,
                 "pending_command": self.pending_command,
-            }
-        )
+                "pending_commands": list(self.pending_commands.values()),
+                "restores": self.restores,
+                "suspended": self.suspended,
+            })
+            if self._saved is not None and not self.storage_error:
+                if data == self._saved:
+                    return True
+                if not force and monotonic() - self._saved_at < 300 and all(
+                    k == "observed_power" or self._saved.get(k) == v for k, v in data.items()
+                ):
+                    return True
+            self._store.written = False
+            try:
+                await self._store.async_save(data)
+                if self._shutdown:
+                    return False
+            except Exception:
+                _LOGGER.exception("Cannot save loadManager state")
+            self.storage_error = not self._store.written
+            self._alert("storage", self.storage_error,
+                        "Salvataggio fallito. Interventi sospesi.",
+                        "Storage failed. Actions paused.")
+            if self.storage_error:
+                for command in self.pending_commands.values():
+                    command["uncertain"] = True
+                return False
+            self._saved = data
+            self._saved_at = monotonic()
+            return True
+
+    @property
+    def blocked(self):
+        return self.storage_error or any(p.get("uncertain") for p in self.pending_commands.values())
+
+    @property
+    def restore_candidate(self):
+        return next((k for k in reversed(self.devices_switched_off)
+                     if self.suspended.get(k, 0) <= time.time()), None)
+
+    def _reset_timing(self):
+        self._continuing_overload = False
+        self._zone_start = None
+        self.state_manager.reset_for_unavailable()
+        self.restore_logic.clear_ready_since()
+        self.power_monitor.clear()
+        self.startup_counter = 0
 
     # --- main cycle --------------------------------------------------------
 
@@ -174,9 +279,30 @@ class LoadManagerController:
             return
         async with self._tick_lock:
             await self._run_tick()
+            if not self.storage_error:
+                await self._async_save_storage()
+            self._notify_entities()
 
     async def _run_tick(self) -> None:
         await self._reconcile_command()
+        for key in list(self.devices_switched_off):
+            d = self._device_by_entity_id(key)
+            if d and key not in self.pending_commands and self._is_device_on(d):
+                self.devices_switched_off.remove(key)
+                self.restore_logic.clear_device_history(key)
+                self.event_log.add(LoadManagerEvent(time.time(), "EXTERNAL", d.name,
+                                                    d.priority, self._device_power(d), "external"))
+        for key, until in list(self.suspended.items()):
+            if time.time() >= until:
+                del self.suspended[key]
+        if self.storage_error:
+            await self._async_save_storage()
+        self._alert("uncertain", any(p.get("uncertain") for p in self.pending_commands.values()),
+                    "Comando incerto. Verifica il carico prima di riprendere.",
+                    "Uncertain command. Check the load before resuming.")
+        self._alert("hysteresis", self.invalid_hysteresis,
+                    "Isteresi superiore al 10%. Verifica le impostazioni.",
+                    "Hysteresis exceeds 10%. Check settings.")
         for device in self.devices:
             if self._is_device_on(device) and device.power_sensor:
                 value = self._read_power(device.power_sensor)
@@ -184,7 +310,21 @@ class LoadManagerController:
                     self.observed_power[device.entity_id] = value
         real_p = self._read_power(self.power_sensor)
 
-        if real_p is None:
+        now = monotonic()
+        if self._last_sample is not None and now - self._last_sample > 2 * self.loop_interval:
+            self._reset_timing()
+        self._last_sample = now
+        source = self.hass.states.get(self.power_sensor)
+        self.power_error = (
+            real_p is None or source is None
+            or time.time() - source.last_reported.timestamp() > self.config.get("max_power_age", 60)
+        )
+        self._alert("power", self.power_error,
+                    "Potenza assente o non aggiornata. Interventi sospesi.",
+                    "Power missing or stale. Actions paused.")
+        if self.power_error:
+            self._continuing_overload = False
+            self._zone_start = None
             # Pause without switching anything
             self.real_power = None
             self.normalized_power = None
@@ -194,7 +334,6 @@ class LoadManagerController:
             self.restore_logic.clear_ready_since()
             self.startup_counter = 0
             self.zone = ZONE_UNAVAILABLE if self.is_active else ZONE_OFF
-            self._notify_entities()
             return
 
         norm_p = normalize_power(real_p) or 0.0
@@ -206,58 +345,53 @@ class LoadManagerController:
             avg_p = norm_p
         self.average_power = avg_p
 
-        if not self.is_active:
-            self.restore_logic.clear_ready_since()
+        if not self.is_active or self.blocked:
+            self._continuing_overload = False
+            self._zone_start = None
             self.state_manager.reset_for_unavailable()
-            self.zone = ZONE_OFF
-            self._notify_entities()
+            self.restore_logic.clear_ready_since()
+            self.startup_counter = 0
+            self.zone = ZONE_OFF if not self.is_active else ZONE_STARTUP
             return
-
-        # startup stabilisation (~startup_limit * loop_interval seconds)
         if self.startup_counter < self.startup_limit:
             self.startup_counter += 1
             self.zone = ZONE_STARTUP
-            self._notify_entities()
             return
 
-        zone = self.state_manager.determine_zone(norm_p, avg_p)
+        sm = self.state_manager
+        zone = sm.determine_zone(norm_p, avg_p)
+        if zone != self.zone or self._zone_start is None:
+            self._zone_start = now
         self.zone = zone
-
+        due = sm.update_timer(zone, int(now - self._zone_start))
         if zone in (ZONE_RED, ZONE_YELLOW):
             self.restore_logic.clear_ready_since()
-
-        if zone == ZONE_RED:
-            self.state_manager.increment_red_timer()
-            if self.state_manager.red_timer >= self.state_manager.timer_red_seconds:
+            if due or self.awaiting_shed:
                 await self._switch_off_step()
-                self.state_manager.reset_red_timer()
-        elif zone == ZONE_YELLOW:
-            self.state_manager.reset_red_timer()
-            self.state_manager.increment_yellow_timer()
-            if self.state_manager.yellow_timer >= self.state_manager.timer_yellow_seconds:
-                await self._switch_off_step()
-                self.state_manager.reset_yellow_timer()
+                self._continuing_overload = True
+                self._zone_start = now
+                sm.reset_red_timer()
+                sm.reset_yellow_timer()
         else:
-            self.state_manager.reset_red_timer()
-            self.state_manager.reset_yellow_timer()
+            self._continuing_overload = False
             await self._restore_step(avg_p)
 
-        self._notify_entities()
-        await self._async_save_storage()
+    @property
+    def awaiting_shed(self):
+        return self._continuing_overload and any(cmd["target"] == "off" for cmd in self.pending_commands.values())
 
     # --- switch off --------------------------------------------------------
 
     async def _switch_off_step(self) -> None:
-        if self.pending_command:
+        if self.blocked:
             return
-        now = time.time()
-        if not can_switch_off(now, self.last_switchoff_time, self.delay_between_switchoff):
+        if not can_switch_off(monotonic(), self._last_dispatch, self.delay_between_switchoff):
             _LOGGER.debug("Delay between switchoffs not elapsed, skipping")
             return
 
-        device = select_next_to_switch_off(self.devices, self.devices_switched_off, self._is_device_on)
+        device = select_next_to_switch_off(self.devices, self.devices_switched_off + list(self.pending_commands), self._is_device_on)
         if device is None:
-            _LOGGER.warning("No powered-on device found to shed")
+            _LOGGER.debug("No powered-on device found to shed")
             return
 
         await self._issue_command(device, "off", self._device_power(device))
@@ -268,10 +402,16 @@ class LoadManagerController:
         if not self.devices_switched_off:
             return
 
-        entity_id = self.devices_switched_off[-1]
+        entity_id = self.restore_candidate
+        if entity_id is None:
+            self.restore_logic.clear_ready_since()
+            return
+        for other in list(self.restore_logic.ready_since):
+            if other != entity_id:
+                self.restore_logic.ready_since.pop(other)
         device = self._device_by_entity_id(entity_id)
         if device is None:
-            self.devices_switched_off.pop()
+            self.devices_switched_off.remove(entity_id)
             return
 
         if self.pending_command or not device.enabled:
@@ -284,7 +424,7 @@ class LoadManagerController:
 
         # Already powered on manually: no command or fabricated restore event.
         if self._is_device_on(device):
-            self.devices_switched_off.pop()
+            self.devices_switched_off.remove(entity_id)
             self.restore_logic.clear_device_history(entity_id)
             return
 
@@ -299,17 +439,19 @@ class LoadManagerController:
             return
         # Check both present consumption and its smoothed value.
         current_power = max(current_power, self.normalized_power or 0.0)
-        if not self.restore_logic.is_safe_to_restore(device, current_power, device_power, now):
+        if not self.restore_logic.is_safe_to_restore(device, current_power, device_power, now, monotonic()):
             return
         await self._issue_command(device, "on", device_power)
 
     async def _issue_command(self, device: Device, target: str, power: float) -> None:
-        """Persist intent before dispatch; unresolved commands block further actions.
+        """Persist intent before dispatch; unresolved commands block restoration.
 
+        Dispatch without waiting for the service handler to finish.
         Service completion is not state confirmation. Never automatically retry
         an ambiguous command, including after a Home Assistant restart.
         """
-        if self.pending_command or not self.is_active or self._stopping:
+        if (self.blocked or self.power_error or device.entity_id in self.pending_commands
+                or (target == "on" and self.pending_command) or not self.is_active or self._stopping):
             return
         expected = target
         if device.entity_type == "climate":
@@ -317,49 +459,81 @@ class LoadManagerController:
             if target == "off" and state is not None:
                 self.saved_climate_modes[device.entity_id] = state.state
             expected = CLIMATE_OFF if target == "off" else self.saved_climate_modes.get(device.entity_id, DEFAULT_CLIMATE_MODE)
-        self.pending_command = {
+        self.pending_commands[device.entity_id] = {
             "entity_id": device.entity_id, "target": target,
             "expected_state": expected, "power": power, "requested_at": time.time(),
             "reason": ("power_available" if target == "on" else
                        "red_threshold" if self.zone == ZONE_RED else "yellow_threshold"),
         }
-        await self._async_save_storage()
-        if not self.is_active or self._stopping:
-            self.pending_command = None
-            await self._async_save_storage()
+        previous = self.last_switchoff_time
+        if target == "off":
+            self.last_switchoff_time = time.time()
+        saved = await self._async_save_storage()
+        if not saved or not self.is_active or self._stopping:
+            self.last_switchoff_time = previous
+            del self.pending_commands[device.entity_id]
+            if saved:
+                await self._async_save_storage()
             return
         if target == "off":
+            self._last_dispatch = monotonic()
             await self._turn_off(device)
         else:
             await self._turn_on(device)
         await self._reconcile_command()
 
     async def _reconcile_command(self) -> None:
-        pending = self.pending_command
-        if not pending:
-            return
+        for command in list(self.pending_commands.values()):
+            await self._reconcile_one(command)
+
+    async def _reconcile_one(self, pending):
+        key = pending["entity_id"]
         device = self._device_by_entity_id(pending["entity_id"])
         state = self.hass.states.get(pending["entity_id"])
         if device is None or state is None or state.state != pending["expected_state"]:
+            if time.time() - pending.get("requested_at", 0) >= 30:
+                it = f"{key} · Comando senza conferma. Ripristini sospesi."
+                en = f"{key} · Unconfirmed command. Restorations paused."
+                self._alert(key, True, it, en)
+                if not pending.get("warned"):
+                    pending["warned"] = True
+                    await self._async_save_storage()
+                    await self._notify("loadManager", it if self.hass.config.language == "it" else en)
             return
         now = time.time()
         if pending["target"] == "off":
             if device.entity_id not in self.devices_switched_off:
                 self.devices_switched_off.append(device.entity_id)
-            self.last_switchoff_time = now
+            if self.last_switchoff_time is None:
+                self.last_switchoff_time = now
             self.restore_logic.report_switch_off(device, now)
             event_type = "DISTACCO"
+            if self.config.get("cycle_protection") and len(self._recent(key, now)) >= 2:
+                minutes = self.config.get("suspension_minutes", 60)
+                self.suspended[key] = now + minutes * 60
+                self.restores.pop(key, None)
+                pending["reason"] = "cycle_protection"
         else:
             if device.entity_id in self.devices_switched_off:
                 self.devices_switched_off.remove(device.entity_id)
             self.restore_logic.clear_device_history(device.entity_id)
             event_type = "RIACCENSIONE"
+            if self.config.get("cycle_protection"):
+                self.restores[key] = (self._recent(key, now) + [now])[-2:]
         self.event_log.add(LoadManagerEvent(timestamp=now, type=event_type,
             device=device.name, priority=device.priority, power=pending["power"],
             reason=pending.get("reason", "unspecified")))
-        self.pending_command = None
+        del self.pending_commands[device.entity_id]
+        self._alert(device.entity_id, False)
         await self._async_save_storage()
-        await self._notify("Gestione Carichi", f"{event_type}: {device.name} (stato entità confermato)")
+        it = self.hass.config.language == "it"
+        label = ("Distacco" if it else "Shed") if pending["target"] == "off" else ("Ripristino" if it else "Restored")
+        if pending.get("reason") == "cycle_protection":
+            label += (" · Ripristino sospeso" if it else " · Restoration suspended") + f" {minutes:g} min"
+        await self._notify("loadManager", f"{label} · {device.name}")
+
+    def _recent(self, key, now):
+        return [t for t in self.restores.get(key, []) if 0 <= now - t < 1800]
 
     # --- device control ----------------------------------------------------
 
@@ -401,11 +575,11 @@ class LoadManagerController:
                     "climate",
                     "set_hvac_mode",
                     {ATTR_ENTITY_ID: device.entity_id, "hvac_mode": CLIMATE_OFF},
-                    blocking=True,
+                    blocking=False,
                 )
             else:
                 await self.hass.services.async_call(
-                    device.entity_type, "turn_off", {ATTR_ENTITY_ID: device.entity_id}, blocking=True
+                    device.entity_type, "turn_off", {ATTR_ENTITY_ID: device.entity_id}, blocking=False
                 )
             return True
         except Exception:  # noqa: BLE001 - never break the control loop on a device error
@@ -420,11 +594,11 @@ class LoadManagerController:
                     "climate",
                     "set_hvac_mode",
                     {ATTR_ENTITY_ID: device.entity_id, "hvac_mode": mode},
-                    blocking=True,
+                    blocking=False,
                 )
             else:
                 await self.hass.services.async_call(
-                    device.entity_type, "turn_on", {ATTR_ENTITY_ID: device.entity_id}, blocking=True
+                    device.entity_type, "turn_on", {ATTR_ENTITY_ID: device.entity_id}, blocking=False
                 )
             return True
         except Exception:  # noqa: BLE001
@@ -439,24 +613,24 @@ class LoadManagerController:
         try:
             if self.hass.states.get(self.notification_service) is not None:
                 await self.hass.services.async_call("notify", "send_message",
-                    {ATTR_ENTITY_ID: self.notification_service, "message": f"{title}\n{message}"}, blocking=True)
+                    {ATTR_ENTITY_ID: self.notification_service, "message": f"{title}\n{message}"}, blocking=False)
             else:
                 # Compatibility with legacy service identifiers in stored entries.
                 domain, _, service = self.notification_service.partition(".")
                 if domain != "notify" or not service:
                     raise ValueError("Invalid notification target")
                 await self.hass.services.async_call(domain, service,
-                    {"title": title, "message": message}, blocking=True)
+                    {"title": title, "message": message}, blocking=False)
         except Exception:  # noqa: BLE001 - delivery must not undo confirmed accounting
             _LOGGER.warning("Notification target unreachable", exc_info=True)
 
-    async def async_resolve_pending(self) -> str | None:
+    async def async_resolve_pending(self, expected=None) -> str | None:
         """Explicit acknowledgement of the current entity state, without commands."""
         async with self._tick_lock:
             if self.is_active:
                 return "disable_first"
             pending = self.pending_command
-            if not pending:
+            if not pending or (expected is not None and pending is not expected):
                 return "no_pending"
             device = self._device_by_entity_id(pending["entity_id"])
             state = self.hass.states.get(pending["entity_id"])
@@ -477,13 +651,14 @@ class LoadManagerController:
                 if valid_on and device.entity_id in self.devices_switched_off:
                     self.devices_switched_off.remove(device.entity_id)
                     self.restore_logic.clear_device_history(device.entity_id)
-                self.pending_command = None
+                del self.pending_commands[device.entity_id]
+                self._alert(device.entity_id, False)
                 await self._async_save_storage()
             self.restore_logic.clear_ready_since()
             self.state_manager.reset_for_unavailable()
             self.startup_counter = 0
             self._notify_entities()
-            return None
+            return "storage_failed" if self.storage_error else None
 
     # --- helpers -----------------------------------------------------------
 
@@ -515,20 +690,17 @@ class LoadManagerController:
 
     async def async_set_active(self, active: bool) -> None:
         if self.is_active != active:
-            self.state_manager.reset_for_unavailable()
-            self.restore_logic.clear_ready_since()
-            self.power_monitor.clear()
-            self.startup_counter = 0
+            self._reset_timing()
         self.is_active = active
-        self._notify_entities()
         await self._async_save_storage()
+        self._notify_entities()
 
     async def async_set_aggressive(self, aggressive: bool) -> None:
         """Toggle aggressive mode. Derived from normal config; restoration untouched."""
         self.aggressive = aggressive
         self.state_manager.set_aggressive(aggressive)
-        self._notify_entities()
         await self._async_save_storage()
+        self._notify_entities()
 
     @property
     def mode(self) -> str:
@@ -554,6 +726,7 @@ class LoadManagerController:
                 observed = measured
             result.append({
                 "entity_id": key, "name": device.name, "priority": device.priority,
+                "suspended_seconds": max(0, math.ceil(self.suspended.get(key, 0) - time.time())),
                 "enabled": device.enabled, "entity_type": device.entity_type,
                 "state": state, "shed_by_loadmanager": key in queued,
                 "power_sensor": device.power_sensor, "measured_w": measured,
@@ -564,9 +737,9 @@ class LoadManagerController:
     @property
     def shedding_candidate(self) -> Device | None:
         """Same selection as the next shedding step, without issuing a command."""
-        if not self.is_active or self.pending_command or self.zone not in (ZONE_YELLOW, ZONE_RED):
+        if not self.is_active or self.blocked or self.zone not in (ZONE_YELLOW, ZONE_RED):
             return None
-        return select_next_to_switch_off(self.devices, self.devices_switched_off, self._is_device_on)
+        return select_next_to_switch_off(self.devices, self.devices_switched_off + list(self.pending_commands), self._is_device_on)
 
     @property
     def shed_devices(self) -> list[Device]:

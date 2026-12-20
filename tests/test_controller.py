@@ -7,14 +7,15 @@ from pathlib import Path
 import sys
 from types import ModuleType, SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import patch, Mock
+from datetime import datetime
 
 
 def load_controller():
     """Import only the adapter; keep fake HA modules out of other test suites."""
     package = "_load_manager_controller_test"
     modules = {name: ModuleType(name) for name in (
-        "homeassistant", "homeassistant.const", "homeassistant.core",
+        "homeassistant", "homeassistant.components", "homeassistant.const", "homeassistant.core",
         "homeassistant.helpers", "homeassistant.helpers.event",
         "homeassistant.helpers.storage", package,
     )}
@@ -27,11 +28,16 @@ def load_controller():
     modules["homeassistant.core"].HomeAssistant = object
     modules["homeassistant.helpers.event"].async_track_time_interval = lambda *a: lambda: None
 
+    modules["homeassistant.components"].persistent_notification = Mock()
+
     class MemoryStore:
-        def __init__(self, *args):
+        def __init__(self, *args, **kwargs):
             self.data = None
 
         async def async_save(self, data):
+            await self._async_write_data(data)
+
+        async def _async_write_data(self, data):
             # Round-trip isolates mutations, like actual persisted JSON.
             import json
             self.data = json.loads(json.dumps(data))
@@ -50,7 +56,7 @@ adapter = load_controller()
 class ControllerTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.states = {
-            "sensor.total": SimpleNamespace(state="100", attributes={"unit_of_measurement": "W"}),
+            "sensor.total": SimpleNamespace(last_reported=datetime.now(), state="100", attributes={"unit_of_measurement": "W"}),
             "sensor.heater": SimpleNamespace(state="0", attributes={"unit_of_measurement": "W"}),
             "switch.heater": SimpleNamespace(state="on", attributes={}),
         }
@@ -62,7 +68,7 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
             if self.effect:
                 await self.effect(domain, service, data)
 
-        self.hass = SimpleNamespace(states=SimpleNamespace(get=self.states.get),
+        self.hass = SimpleNamespace(config=SimpleNamespace(language="en"), states=SimpleNamespace(get=self.states.get),
             services=SimpleNamespace(async_call=call))
         self.config = {"power_sensor": "sensor.total", "startup_limit": 0,
             "devices": [{"entity_id": "switch.heater", "name": "Heater",
@@ -74,7 +80,7 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
         return adapter.LoadManagerController(self.hass, "test", self.config)
 
     def power(self, value, unit="W"):
-        self.states["sensor.total"] = SimpleNamespace(state=str(value),
+        self.states["sensor.total"] = SimpleNamespace(last_reported=datetime.now(), state=str(value),
             attributes={"unit_of_measurement": unit})
 
     def prepare_restore(self):
@@ -260,6 +266,8 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
             entered.set()
             await release.wait()
         self.effect = slow
+        await self.controller.async_tick()
+        self.controller._zone_start -= 5
         first = asyncio.create_task(self.controller.async_tick())
         await entered.wait()
         await self.controller.async_tick()
@@ -402,6 +410,148 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
         c.event_log.events.clear()
         await c._async_load_storage()
         self.assertEqual([e.timestamp for e in c.event_log.events], list(range(24, 4, -1)))
+
+    async def test_unconfirmed_shed_progress_and_late_feedback(self):
+        self.config["devices"].append({"entity_id": "switch.second", "name": "Second", "priority": 2})
+        self.states["switch.second"] = SimpleNamespace(state="on")
+        self.power(4400)
+        c = self.make()
+        c.is_active = True
+        with patch.object(adapter, "monotonic", return_value=0) as clock, patch.object(
+            adapter, "time", SimpleNamespace(time=lambda: clock.return_value + 10000)
+        ):
+            for t in (0, 4, 9.99):
+                clock.return_value = t
+                await c.async_tick()
+                self.assertFalse(self.calls)
+            for t in (10, 14, 15, 20):
+                clock.return_value = t
+                await c.async_tick()
+            self.assertEqual([x[2]["entity_id"] for x in self.calls], ["switch.heater", "switch.second"])
+            self.assertEqual(len(c.pending_commands), 2)
+            other = self.make()
+            other._store = c._store
+            await other._async_load_storage()
+            self.states["switch.second"].state = "off"
+            clock.return_value = 41
+            await other.async_tick()
+            self.assertEqual(other.devices_switched_off, ["switch.second"])
+            self.assertTrue(other.pending_command["warned"])
+            self.assertEqual(len(self.calls), 2)
+            self.states["switch.heater"].state = "off"
+            await other.async_tick()
+            self.assertFalse(other.pending_commands)
+            self.assertFalse(other._alerts)
+            self.assertEqual(other.restore_candidate, "switch.heater")
+
+    async def test_ram_observations_flush_dirty_only_and_shutdown(self):
+        c = self.controller
+        with patch.object(adapter, "monotonic", return_value=0) as clock:
+            await c.async_tick()
+            original = c._store.data
+            self.states["sensor.heater"].state = "1300"
+            clock.return_value = 299
+            await c.async_tick()
+            self.assertEqual(c.observed_power["switch.heater"], 1300)
+            self.assertIs(original, c._store.data)
+            clock.return_value = 300
+            await c.async_tick()
+            self.assertEqual(c._store.data["observed_power"]["switch.heater"], 1300)
+            saved = c._store.data
+            clock.return_value = 610
+            await c.async_tick()
+            self.assertIs(saved, c._store.data)
+            self.states["sensor.heater"].state = "1500"
+            await c.async_tick()
+            await c.async_stop()
+            self.assertEqual(c._store.data["observed_power"]["switch.heater"], 1500)
+
+    async def test_stale_power_still_reconciles_manual_switches(self):
+        c = self.controller
+        c.devices_switched_off = ["switch.heater", "switch.missing"]
+        self.power(4500)
+        self.states["sensor.total"].last_reported = datetime.fromtimestamp(1)
+        await c.async_tick()
+        self.assertTrue(c.power_error)
+        self.assertEqual(c.devices_switched_off, ["switch.missing"])
+        self.assertEqual(c.event_log.events[0].type, "EXTERNAL")
+        self.assertIsNone(c.average_power)
+        self.power(4500)
+        await c.async_tick()
+        self.assertFalse(c.power_error)
+        self.assertEqual(c.state_manager.red_timer, 0)
+        self.assertEqual(c.shedding_candidate.entity_id, "switch.heater")
+        self.assertFalse(self.calls)
+
+    async def test_two_confirmed_restores_suspend_only_that_load(self):
+        c = self.controller
+        c.config.update(cycle_protection=True, suspension_minutes=40)
+        self.effect = self.confirm
+        d = c.devices[0]
+        for _ in range(2):
+            await c._issue_command(d, "off", 1000)
+            self.assertFalse(c.suspended)
+            await c._issue_command(d, "on", 1000)
+        await c._issue_command(d, "off", 1000)
+        self.assertEqual(c.event_log.events[0].reason, "cycle_protection")
+        other = self.make()
+        other._store = c._store
+        await other._async_load_storage()
+        self.assertEqual(other.managed_loads[0]["suspended_seconds"], 2400)
+        self.assertIsNone(other.restore_candidate)
+        other.devices_switched_off.insert(0, "switch.first")
+        self.assertEqual(other.restore_candidate, "switch.first")
+        other.suspended[d.entity_id] -= 2401
+        self.assertEqual(other.restore_candidate, d.entity_id)
+        self.assertEqual(other._recent(d.entity_id, 2000), [])
+
+    async def test_legacy_intent_is_not_replayed(self):
+        c = self.controller
+        c._store.data = {"is_active": True, "pending_command": {
+            "entity_id": "switch.heater", "target": "off", "expected_state": "off",
+            "requested_at": adapter.time.time(), "power": 1000}}
+        await c._async_load_storage()
+        await c._switch_off_step()
+        self.assertFalse(self.calls)
+        self.states["switch.heater"].state = "off"
+        await c.async_tick()
+        self.assertEqual(c.devices_switched_off, ["switch.heater"])
+        self.assertEqual(c._store.data["pending_commands"], [])
+
+    async def test_uncertain_command_blocks_after_storage_recovers(self):
+        c = self.controller
+        await c._switch_off_step()
+        with patch.object(c._store, "async_save", return_value=None):
+            await c.async_set_aggressive(True)
+            self.assertTrue(c.storage_error)
+        await c.async_tick()
+        self.assertFalse(c.storage_error)
+        self.assertTrue(c.blocked)
+        await c.async_set_active(False)
+        self.assertIsNone(await c.async_resolve_pending())
+        self.assertFalse(c.blocked)
+        self.assertEqual(len(self.calls), 1)
+
+    async def test_cycle_window_and_default(self):
+        c = self.controller
+        c.restores["switch.heater"] = [100, 101]
+        self.assertEqual(c._recent("switch.heater", 1900), [101])
+        self.assertEqual(c._recent("switch.heater", 1901), [])
+        now = adapter.time.time()
+        c.restores["switch.heater"] = [now - 100, now - 50]
+        self.effect = self.confirm
+        await c._switch_off_step()
+        self.assertFalse(c.suspended)
+
+    async def test_gap_cancels_elapsed_time(self):
+        self.power(4500)
+        with patch.object(adapter, "monotonic", return_value=0) as clock:
+            await self.controller.async_tick()
+            clock.return_value = 12
+            await self.controller.async_tick()
+            self.assertFalse(self.calls)
+            self.assertEqual(self.controller.state_manager.red_timer, 0)
+
 
 if __name__ == "__main__":
     unittest.main()

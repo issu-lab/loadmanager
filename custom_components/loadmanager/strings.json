@@ -49,7 +49,8 @@
       "invalid_settings": "Contracted power must be positive and the red factor greater than the yellow factor.",
       "duplicate_device": "This entity is already configured.",
       "empty_name": "Enter a load name.",
-      "invalid_order": "Disconnection order must be a whole number."
+      "invalid_order": "Disconnection order must be a whole number.",
+      "invalid_hysteresis": "Reduce hysteresis in advanced settings to at most 10% of contracted power."
     },
     "abort": {
       "already_configured": "Only one instance is supported.",
@@ -76,12 +77,14 @@
           "timer_yellow_seconds": "Timer yellow seconds",
           "delay_between_switchoff": "Delay between switchoff",
           "delay_restore_minutes": "Delay restore minutes",
-          "exponential_pause_base": "Exponential pause base",
+          "exponential_pause_base": "Fixed pause after shedding",
           "loop_interval_seconds": "Loop interval seconds",
           "notification_service": "Notification service",
           "yellow_factor": "Yellow factor",
           "red_factor": "Red factor",
-          "hysteresis": "Hysteresis"
+          "hysteresis": "Hysteresis (up to 10% of contracted power)",
+          "max_power_age": "Maximum power reading age",
+          "cycle_protection": "Frequent shedding protection"
         }
       },
       "devices": {
@@ -915,9 +918,16 @@
       },
       "recovery": {
         "title": "Resolve pending command",
-        "description": "Turn off Automatic load management first. Inspect the device and pending_command attribute. Acknowledging accepts the current entity state without sending or retrying any device command. An off load stays queued for a later controlled restoration.",
+        "description": "**{load}** · Turn off Automatic load management first. Inspect the device and pending_command attribute. Acknowledging accepts the current entity state without sending or retrying any device command. An off load stays queued for a later controlled restoration.",
         "data": {
           "confirm": "I inspected the device and acknowledge its current state"
+        }
+      },
+      "protection": {
+        "title": "Frequent shedding protection",
+        "description": "After two automatic restorations of one load in 30 minutes, the next disconnection suspends its restoration. Other loads remain managed.",
+        "data": {
+          "suspension_minutes": "Suspension duration"
         }
       }
     },
@@ -932,7 +942,9 @@
       "choose_load": "Select a load for advanced settings.",
       "last_device": "At least one load must remain configured.",
       "empty_name": "Enter a load name.",
-      "invalid_order": "Disconnection order must be a whole number."
+      "invalid_order": "Disconnection order must be a whole number.",
+      "invalid_hysteresis": "Reduce hysteresis in advanced settings to at most 10% of contracted power.",
+      "storage_failed": "Save failed. Check state before resuming management."
     },
     "abort": {
       "loads_busy": "Wait until all shed loads are restored and any pending command is confirmed before editing loads.",
@@ -986,7 +998,8 @@
         "state": {
           "none": "No event recorded",
           "shed": "Load disconnected",
-          "restored": "Load restored"
+          "restored": "Load restored",
+          "external": "External activation"
         },
         "state_attributes": {
           "device": {
@@ -1001,7 +1014,9 @@
               "unspecified": "Not recorded",
               "red_threshold": "High overload threshold exceeded",
               "yellow_threshold": "Attention threshold exceeded",
-              "power_available": "Power available for restoration"
+              "power_available": "Power available for restoration",
+              "external": "External activation",
+              "cycle_protection": "Restoration suspended after frequent shedding"
             }
           }
         }
@@ -1021,9 +1036,10 @@
           "power_unavailable": "Awaiting valid readings and stabilization",
           "load_unavailable": "Load unavailable for restoration",
           "waiting_power": "Waiting for available power",
-          "backoff": "Safety backoff",
+          "backoff": "Fixed pause",
           "checking": "Checking restoration conditions",
-          "countdown": "Restoration countdown"
+          "countdown": "Restoration countdown",
+          "suspended": "Restoration suspended"
         }
       },
       "intervention_detail": {
@@ -1046,7 +1062,8 @@
             "name": "Event type",
             "state": {
               "shed": "Load disconnected",
-              "restored": "Load restored"
+              "restored": "Load restored",
+              "external": "External activation"
             }
           },
           "reason": {
@@ -1055,7 +1072,9 @@
               "unspecified": "Not recorded",
               "red_threshold": "High overload threshold exceeded",
               "yellow_threshold": "Attention threshold exceeded",
-              "power_available": "Power available for restoration"
+              "power_available": "Power available for restoration",
+              "external": "External activation",
+              "cycle_protection": "Restoration suspended after frequent shedding"
             }
           },
           "priority": {

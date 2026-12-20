@@ -41,7 +41,6 @@ DEFAULT_EXPONENTIAL_PAUSE_BASE = 5  # seconds
 DEFAULT_LOOP_INTERVAL_SECONDS = 5
 DEFAULT_HISTORY_SIZE = 4  # ~20 s at 5 s loop
 DEFAULT_STARTUP_LIMIT = 4  # ~20 s stabilisation
-MAX_EXPONENTIAL_PAUSE_SECONDS = 900
 
 # --- Device model ----------------------------------------------------------
 
@@ -137,9 +136,7 @@ class PowerMonitor:
 class StateManager:
     """Three-zone selection with hysteresis and persistence timers.
 
-    Faithful port of AppDaemon v2.2 StateManager. Timers count seconds,
-    incremented by `loop_interval` per cycle, clamped at the configured max,
-    reset to zero. Zone hysteresis uses `current_zone`.
+    Timers reflect elapsed seconds since the first qualifying sample.
     """
 
     def __init__(
@@ -208,14 +205,15 @@ class StateManager:
         self.current_zone = ZONE_GREEN
         return ZONE_GREEN
 
-    def increment_yellow_timer(self) -> None:
-        self.yellow_timer = min(self.yellow_timer + self.loop_interval, self.timer_yellow_seconds)
+    def update_timer(self, zone: str, elapsed: int) -> bool:
+        """Return whether the present overload has lasted long enough."""
+        self.red_timer = min(elapsed, self.timer_red_seconds) if zone == ZONE_RED else 0
+        self.yellow_timer = min(elapsed, self.timer_yellow_seconds) if zone == ZONE_YELLOW else 0
+        return (zone == ZONE_RED and self.red_timer >= self.timer_red_seconds or
+                zone == ZONE_YELLOW and self.yellow_timer >= self.timer_yellow_seconds)
 
     def reset_yellow_timer(self) -> None:
         self.yellow_timer = 0
-
-    def increment_red_timer(self) -> None:
-        self.red_timer = min(self.red_timer + self.loop_interval, self.timer_red_seconds)
 
     def reset_red_timer(self) -> None:
         self.red_timer = 0
@@ -255,10 +253,9 @@ def can_switch_off(now: float, last_switchoff_time: float | None, delay_between_
 # --- Restore ---------------------------------------------------------------
 
 class RestoreLogic:
-    """LIFO restoration safety: exponential pause -> power check -> final delay.
+    """LIFO restoration safety: fixed pause -> power check -> final delay.
 
-    Faithful port of AppDaemon v2.2 RestoreLogic. `now` is a monotonic
-    seconds timestamp supplied by the caller (UTC epoch in the adapter).
+    Persisted disconnections use epoch time. Continuous readiness uses a monotonic clock.
     """
 
     def __init__(
@@ -275,18 +272,13 @@ class RestoreLogic:
         # entity_id -> timestamp when all conditions first became satisfied
         self.ready_since: dict[str, float] = {}
 
-    def calculate_exponential_pause(self, switch_off_count: int) -> float:
-        pause = self.exponential_pause_base * (2 ** (switch_off_count - 1))
-        return float(min(pause, MAX_EXPONENTIAL_PAUSE_SECONDS))
-
-    def is_safe_to_restore(self, device: Device, current_power: float, device_power: float, now: float) -> bool:
+    def is_safe_to_restore(self, device: Device, current_power: float, device_power: float, now: float, elapsed_clock: float | None = None) -> bool:
         entity_id = device.entity_id
 
-        # 1. Exponential pause since last disconnection
+        # 1. Fixed pause since last disconnection
         last_off = self.rejection_history.get(entity_id)
         if last_off is not None:
-            exp_pause = self.calculate_exponential_pause(int(last_off["count"]))
-            if (now - float(last_off["timestamp"])) < exp_pause:
+            if now - float(last_off["timestamp"]) < self.exponential_pause_base:
                 return False
 
         # 2. Power available?
@@ -296,6 +288,7 @@ class RestoreLogic:
             return False
 
         # 3. Final fixed delay
+        now = now if elapsed_clock is None else elapsed_clock
         delay_seconds = self.delay_restore_minutes * 60
         if entity_id not in self.ready_since:
             self.ready_since[entity_id] = now
