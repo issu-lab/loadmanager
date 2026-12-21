@@ -453,3 +453,43 @@ async def test_fix_device_with_guided_editor(hass, bad):
     await hass.async_block_till_done()
     assert not e.runtime_data.config_errors
     assert e.options["devices"][1] == other
+
+
+@pytest.mark.parametrize("domain", ["switch", "climate", "input_boolean"])
+@pytest.mark.parametrize("formats", ["both_legacy", "first_legacy", "second_legacy"])
+async def test_guided_repair_duplicate_legacy_id(hass, domain, formats):
+    states(hass)
+    entity = f"{domain}.room"
+    hass.states.async_set(entity, "heat" if domain == "climate" else "on")
+    current = {**LOAD, "entity_id": entity}
+    legacy = {**current, domain: entity}
+    del legacy["entity_id"]
+    first = current if formats == "second_legacy" else legacy
+    second = current if formats == "first_legacy" else legacy
+    e = entry(hass, {"devices": [first, {**second, "estimated_power": 0}]})
+    assert await hass.config_entries.async_setup(e.entry_id)
+    options = hass.config_entries.options
+    result = await options.async_init(e.entry_id)
+    assert result["step_id"] == "fix_device"
+    assert result["description_placeholders"]["position"] == "2"
+    result = await options.async_configure(result["flow_id"], current)
+    assert result["errors"] == {"entity_id": "duplicate_device"}
+    other = {**LOAD, "entity_id": "switch.other", "priority": 2}
+    result = await options.async_configure(result["flow_id"], {**other, "estimated_power": 0})
+    assert result["errors"] == {"estimated_power": "missing_estimate"}
+    await options.async_configure(result["flow_id"], other)
+    await hass.async_block_till_done()
+    assert not e.runtime_data.config_errors
+    assert [row["entity_id"] for row in e.options["devices"]] == [entity, "switch.other"]
+
+
+async def test_estimate_alert_clears_after_options_reload(hass):
+    states(hass)
+    e = entry(hass, {"devices": [{**LOAD, "estimated_power": 0}]})
+    assert await hass.config_entries.async_setup(e.entry_id)
+    old = e.runtime_data
+    assert "estimate" in old._alerts
+    hass.config_entries.async_update_entry(e, options={"devices": [LOAD]})
+    await hass.async_block_till_done()
+    assert e.runtime_data is not old
+    assert "estimate" not in e.runtime_data._alerts

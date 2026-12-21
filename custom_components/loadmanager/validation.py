@@ -26,6 +26,11 @@ def number(value):
     return type(value) in (float, int) and 0 <= value <= 1e15 and isfinite(value)
 
 
+def load_entity_id(row):
+    """Resolve current and legacy load identifiers consistently."""
+    return row.get("entity_id") or row.get("switch") or row.get("climate") or row.get("input_boolean")
+
+
 def invalid_settings(config):
     """Report malformed inputs separately from usable legacy duration warnings."""
     errors = {}
@@ -72,7 +77,7 @@ def invalid_settings(config):
                 errors["devices"] = f"devices[{i}].enabled (true/false)"
             if d.get("power_sensor") is not None and not isinstance(d["power_sensor"], str):
                 errors["devices"] = f"devices[{i}].power_sensor (sensor.*)"
-            entity = d.get("entity_id") or d.get("switch") or d.get("climate") or d.get("input_boolean")
+            entity = load_entity_id(d)
             if (not isinstance(entity, str) or not entity.startswith(("switch.", "climate.", "input_boolean."))
                     or entity in seen or not entity.split(".", 1)[1]
                     or (d.get("entity_type") and d["entity_type"] != entity.split(".", 1)[0])):

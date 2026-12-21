@@ -34,8 +34,7 @@
           "power_dry": "Potenza stimata — deumidificazione (W, solo climate)",
           "power_fan_only": "Potenza stimata — ventilazione (W, solo climate)",
           "power_auto": "Potenza stimata — automatica (W, solo climate)",
-          "power_heat_cool": "Potenza stimata — caldo/freddo (W, solo climate)",
-          "remove": "Elimina questo carico"
+          "power_heat_cool": "Potenza stimata — caldo/freddo (W, solo climate)"
         },
         "description": "Scegli solo carichi interrompibili in sicurezza. Al ritorno della corrente potrebbero restare spenti o ripartire inaspettatamente."
       },
@@ -51,7 +50,7 @@
       "invalid_settings": "La potenza deve essere positiva e il fattore rosso maggiore di quello giallo.",
       "duplicate_device": "Questa entità è già configurata.",
       "empty_name": "Inserisci un nome del carico.",
-      "invalid_order": "L’ordine deve essere un numero intero.",
+      "invalid_order": "Inserisci un ordine di distacco intero da 1 a 100.",
       "invalid_hysteresis": "Riduci l’isteresi entro il 10% della potenza contrattuale.",
       "timer_order": "Il timer rosso non può superare quello giallo.",
       "missing_estimate": "Inserisci una stima positiva o scegli un sensore di potenza per il ripristino automatico."
@@ -971,7 +970,7 @@
       },
       "fix_device": {
         "title": "Correggi carico",
-        "description": "Carico {position}. Verifica i dati prima di salvare.",
+        "description": "Carico {position}. Verifica i dati prima di salvare. Per salvare, indica una potenza stimata positiva o scegli un sensore di potenza.",
         "data": {
           "name": "Nome",
           "entity_id": "Entità comandata",
@@ -984,8 +983,7 @@
           "power_dry": "Potenza stimata — deumidificazione (W, solo climate)",
           "power_fan_only": "Potenza stimata — ventilazione (W, solo climate)",
           "power_auto": "Potenza stimata — automatica (W, solo climate)",
-          "power_heat_cool": "Potenza stimata — caldo/freddo (W, solo climate)",
-          "remove": "Elimina questo carico"
+          "power_heat_cool": "Potenza stimata — caldo/freddo (W, solo climate)"
         }
       }
     },
@@ -1000,7 +998,7 @@
       "choose_load": "Seleziona un carico per le impostazioni avanzate.",
       "last_device": "Deve rimanere almeno un carico configurato.",
       "empty_name": "Inserisci un nome del carico.",
-      "invalid_order": "L’ordine deve essere un numero intero.",
+      "invalid_order": "Inserisci un ordine di distacco intero da 1 a 100.",
       "invalid_hysteresis": "Riduci l’isteresi entro il 10% della potenza contrattuale.",
       "whole_duration": "Inserisci un numero intero per la durata.",
       "storage_failed": "Salvataggio fallito. Verifica lo stato prima di riattivare la gestione.",

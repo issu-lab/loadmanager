@@ -34,8 +34,7 @@
           "power_dry": "Estimated power — dry (W, climate only)",
           "power_fan_only": "Estimated power — fan_only (W, climate only)",
           "power_auto": "Estimated power — auto (W, climate only)",
-          "power_heat_cool": "Estimated power — heat_cool (W, climate only)",
-          "remove": "Remove this load"
+          "power_heat_cool": "Estimated power — heat_cool (W, climate only)"
         },
         "description": "Only select loads safe to interrupt. They may stay off or restart unexpectedly when power returns."
       },
@@ -51,7 +50,7 @@
       "invalid_settings": "Contracted power must be positive and the red factor greater than the yellow factor.",
       "duplicate_device": "This entity is already configured.",
       "empty_name": "Enter a load name.",
-      "invalid_order": "Disconnection order must be a whole number.",
+      "invalid_order": "Enter a whole number from 1 to 100 for disconnection order.",
       "invalid_hysteresis": "Reduce hysteresis to at most 10% of contracted power.",
       "timer_order": "Red delay cannot exceed yellow delay.",
       "missing_estimate": "Enter a positive estimate or select a power sensor for automatic restoration."
@@ -971,7 +970,7 @@
       },
       "fix_device": {
         "title": "Correct load",
-        "description": "Load {position}. Check the values before saving.",
+        "description": "Load {position}. Check the values before saving. To save, enter a positive power estimate or select a power sensor.",
         "data": {
           "name": "Name",
           "entity_id": "Command entity",
@@ -984,8 +983,7 @@
           "power_dry": "Estimated power — dry (W, climate only)",
           "power_fan_only": "Estimated power — fan_only (W, climate only)",
           "power_auto": "Estimated power — auto (W, climate only)",
-          "power_heat_cool": "Estimated power — heat_cool (W, climate only)",
-          "remove": "Remove this load"
+          "power_heat_cool": "Estimated power — heat_cool (W, climate only)"
         }
       }
     },
@@ -1000,7 +998,7 @@
       "choose_load": "Select a load for advanced settings.",
       "last_device": "At least one load must remain configured.",
       "empty_name": "Enter a load name.",
-      "invalid_order": "Disconnection order must be a whole number.",
+      "invalid_order": "Enter a whole number from 1 to 100 for disconnection order.",
       "invalid_hysteresis": "Reduce hysteresis to at most 10% of contracted power.",
       "whole_duration": "Enter a whole number for the duration.",
       "storage_failed": "Save failed. Check state before resuming management.",
