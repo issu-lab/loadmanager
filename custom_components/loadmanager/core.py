@@ -36,7 +36,7 @@ AGGRESSIVE_TIMING_DIVISOR = 3  # intervention timing / 3, clamped to a safety fl
 DEFAULT_TIMER_RED_SECONDS = 10
 DEFAULT_TIMER_YELLOW_SECONDS = 100
 DEFAULT_DELAY_BETWEEN_SWITCHOFF = 5  # seconds
-DEFAULT_DELAY_RESTORE_MINUTES = 1
+DEFAULT_DELAY_RESTORE_SECONDS = 60
 DEFAULT_EXPONENTIAL_PAUSE_BASE = 5  # seconds
 DEFAULT_LOOP_INTERVAL_SECONDS = 5
 DEFAULT_HISTORY_SIZE = 4  # ~20 s at 5 s loop
@@ -261,11 +261,11 @@ class RestoreLogic:
     def __init__(
         self,
         contracted_power: float = DEFAULT_CONTRACTED_POWER,
-        delay_restore_minutes: int = DEFAULT_DELAY_RESTORE_MINUTES,
+        delay_restore_seconds: int = DEFAULT_DELAY_RESTORE_SECONDS,
         exponential_pause_base: int = DEFAULT_EXPONENTIAL_PAUSE_BASE,
     ) -> None:
         self.contracted_power = contracted_power
-        self.delay_restore_minutes = delay_restore_minutes
+        self.delay_restore_seconds = delay_restore_seconds
         self.exponential_pause_base = exponential_pause_base
         # entity_id -> {"count": int, "timestamp": float}
         self.rejection_history: dict[str, dict[str, Any]] = {}
@@ -289,14 +289,8 @@ class RestoreLogic:
 
         # 3. Final fixed delay
         now = now if elapsed_clock is None else elapsed_clock
-        delay_seconds = self.delay_restore_minutes * 60
-        if entity_id not in self.ready_since:
-            self.ready_since[entity_id] = now
-            return False
-        if (now - self.ready_since[entity_id]) < delay_seconds:
-            return False
-
-        return True
+        ready = self.ready_since.setdefault(entity_id, now)
+        return now - ready >= self.delay_restore_seconds
 
     def report_switch_off(self, device: Device, now: float) -> None:
         entity_id = device.entity_id

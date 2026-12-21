@@ -76,7 +76,7 @@
           "timer_red_seconds": "Attesa soglia rossa (s)",
           "timer_yellow_seconds": "Attesa soglia gialla (s)",
           "delay_between_switchoff": "Intervallo fra distacchi (s)",
-          "delay_restore_minutes": "Attesa di ripristino (min)",
+          "delay_restore_seconds": "Attesa di ripristino (s)",
           "exponential_pause_base": "Pausa fissa dopo il distacco",
           "loop_interval_seconds": "Intervallo di controllo (s)",
           "notification_service": "Destinazione notifiche",
@@ -944,6 +944,7 @@
       "empty_name": "Inserisci un nome del carico.",
       "invalid_order": "L’ordine deve essere un numero intero.",
       "invalid_hysteresis": "Riduci l’isteresi nelle impostazioni avanzate al 10% della potenza contrattuale o meno.",
+      "whole_duration": "Inserisci un numero intero per la durata.",
       "storage_failed": "Salvataggio fallito. Verifica lo stato prima di riattivare la gestione."
     },
     "abort": {

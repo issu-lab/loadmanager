@@ -169,7 +169,7 @@ async def test_migration_adopts_new_order_once_without_losing_options(hass):
     states(hass)
     e = entry(hass, {"devices": [{**LOAD, "priority": 4}, {**LOAD, "entity_id": "switch.other", "priority": 1}], "contracted_power": 2500})
     assert await async_migrate_entry(hass, e)
-    assert e.version == 2
+    assert e.version == 3
     assert [(d["entity_id"], d["priority"]) for d in e.options["devices"]] == [("switch.other", 1), ("switch.heater", 2)]
     assert e.options["contracted_power"] == 2500
     assert await async_migrate_entry(hass, e)
@@ -267,3 +267,36 @@ async def test_protection_duration_only_when_enabled(hass):
     result = await options.async_configure(fid, {"suspension_minutes": 45})
     assert result["type"] == "create_entry"
     assert e.options["suspension_minutes"] == 45 and e.options["max_power_age"] == 90
+
+
+@pytest.mark.parametrize(("minutes", "seconds"), [(0, 0), (1, 60), (1.5, 90), (1.99, 120)])
+async def test_migrate_restore_duration_once(hass, minutes, seconds):
+    from custom_components.loadmanager import async_migrate_entry
+    e = MockConfigEntry(domain=DOMAIN, version=2, data={**CONFIG, "delay_restore_minutes": 2},
+                        options={"delay_restore_minutes": minutes, "suspension_minutes": 45})
+    e.add_to_hass(hass)
+    for _ in range(2):
+        assert await async_migrate_entry(hass, e)
+        assert e.version == 3
+        assert e.data["delay_restore_seconds"] == 120
+        assert "delay_restore_minutes" not in e.data
+        assert e.options == {"delay_restore_seconds": seconds, "suspension_minutes": 45}
+
+
+async def test_whole_durations_in_advanced_and_protection(hass):
+    states(hass)
+    e = entry(hass)
+    options = hass.config_entries.options
+    fid = (await options.async_init(e.entry_id))["flow_id"]
+    await options.async_configure(fid, {"next_step_id": "advanced"})
+    keys = ("delay_restore_seconds", "timer_red_seconds", "timer_yellow_seconds",
+            "loop_interval_seconds", "delay_between_switchoff", "exponential_pause_base", "max_power_age")
+    result = await options.async_configure(fid, dict.fromkeys(keys, 19.5))
+    assert result["errors"] == dict.fromkeys(keys, "whole_duration")
+    result = await options.async_configure(fid, {"delay_restore_seconds": 90, "cycle_protection": True})
+    assert result["step_id"] == "protection"
+    result = await options.async_configure(fid, {"suspension_minutes": 1.5})
+    assert result["errors"] == {"suspension_minutes": "whole_duration"}
+    result = await options.async_configure(fid, {"suspension_minutes": 60})
+    assert result["type"] == "create_entry"
+    assert e.options["delay_restore_seconds"] == 90

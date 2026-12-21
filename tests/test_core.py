@@ -131,7 +131,7 @@ class TestRestoreLogic(unittest.TestCase):
         self.assertEqual(rl.ready_since[dev.entity_id], 105)
 
     def test_full_sequence_pause_power_delay(self):
-        rl = core.RestoreLogic(contracted_power=3000, delay_restore_minutes=1, exponential_pause_base=5)
+        rl = core.RestoreLogic(contracted_power=3000, delay_restore_seconds=60, exponential_pause_base=5)
         dev = make_device(estimated_power=1000)
         t0 = 1000.0
         rl.report_switch_off(dev, t0)
@@ -148,7 +148,7 @@ class TestRestoreLogic(unittest.TestCase):
         self.assertTrue(rl.is_safe_to_restore(dev, current_power=100, device_power=1000, now=t0 + 72))
 
     def test_power_recheck_resets_ready_since(self):
-        rl = core.RestoreLogic(contracted_power=3000, delay_restore_minutes=1)
+        rl = core.RestoreLogic(contracted_power=3000, delay_restore_seconds=60)
         dev = make_device(estimated_power=1000)
         rl.report_switch_off(dev, 0.0)
         self.assertFalse(rl.is_safe_to_restore(dev, 0, 1000, 10.0))  # starts ready timer
@@ -245,8 +245,8 @@ class TestAggressiveMode(unittest.TestCase):
     def test_restoration_untouched_by_aggressive(self):
         # restoration lives in RestoreLogic, unaffected by StateManager.set_aggressive
         sm = self.make(); sm.set_aggressive(True)
-        rl = core.RestoreLogic(contracted_power=3000, delay_restore_minutes=1, exponential_pause_base=5)
-        self.assertEqual(rl.delay_restore_minutes, 1)
+        rl = core.RestoreLogic(contracted_power=3000, delay_restore_seconds=60, exponential_pause_base=5)
+        self.assertEqual(rl.delay_restore_seconds, 60)
         self.assertEqual(rl.exponential_pause_base, 5)
         self.assertEqual(rl.contracted_power, 3000)
 

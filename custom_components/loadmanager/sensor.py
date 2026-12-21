@@ -212,14 +212,12 @@ class DisconnectionCountdownSensor(LoadManagerEntity, SensorEntity):
         c = self._controller
         if not c.is_active or c.blocked or c.pending_command and not c.shedding_candidate:
             return 0
-        if c.awaiting_shed and c._last_dispatch is not None:
-            return max(0, math.ceil(c.delay_between_switchoff - (time.monotonic() - c._last_dispatch)))
+        if c.zone not in (ZONE_RED, ZONE_YELLOW):
+            return 0
         sm = c.state_manager
-        if c.zone == ZONE_RED:
-            return max(0, sm.timer_red_seconds - sm.red_timer)
-        if c.zone == ZONE_YELLOW:
-            return max(0, sm.timer_yellow_seconds - sm.yellow_timer)
-        return 0
+        threshold = (sm.timer_red_seconds - sm.red_timer if c.zone == ZONE_RED
+                     else sm.timer_yellow_seconds - sm.yellow_timer)
+        return max(math.ceil(c.interload_remaining), 0 if c.awaiting_shed else threshold)
 
     @property
     def extra_state_attributes(self) -> dict:
@@ -263,7 +261,7 @@ def _restoration_progress(c) -> tuple[str, int, str | None]:
     ready = logic.ready_since.get(entity_id)
     if ready is None:
         return "checking", 0, entity_id
-    return "countdown", max(0, math.ceil(logic.delay_restore_minutes * 60 - (time.monotonic() - ready))), entity_id
+    return "countdown", max(0, math.ceil(logic.delay_restore_seconds - (time.monotonic() - ready))), entity_id
 
 
 class RestorationCountdownSensor(LoadManagerEntity, SensorEntity):

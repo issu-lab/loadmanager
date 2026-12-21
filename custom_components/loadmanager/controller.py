@@ -97,7 +97,7 @@ class LoadManagerController:
         )
         self.restore_logic = RestoreLogic(
             contracted_power=self.contracted_power,
-            delay_restore_minutes=int(config.get("delay_restore_minutes", 1)),
+            delay_restore_seconds=int(config.get("delay_restore_seconds", 60)),
             exponential_pause_base=int(config.get("exponential_pause_base", 5)),
         )
         self.event_log = EventLog()
@@ -366,8 +366,9 @@ class LoadManagerController:
         due = sm.update_timer(zone, int(now - self._zone_start))
         if zone in (ZONE_RED, ZONE_YELLOW):
             self.restore_logic.clear_ready_since()
-            if due or self.awaiting_shed:
-                await self._switch_off_step()
+            # Keep a matured threshold while the independent inter-load
+            # interval runs out. Only a dispatch starts another threshold.
+            if (due or self.awaiting_shed) and await self._switch_off_step():
                 self._continuing_overload = True
                 self._zone_start = now
                 sm.reset_red_timer()
@@ -382,19 +383,25 @@ class LoadManagerController:
 
     # --- switch off --------------------------------------------------------
 
-    async def _switch_off_step(self) -> None:
+    @property
+    def interload_remaining(self) -> float:
+        if self._last_dispatch is None:
+            return 0
+        return max(0, self.delay_between_switchoff - (monotonic() - self._last_dispatch))
+
+    async def _switch_off_step(self) -> bool:
         if self.blocked:
-            return
+            return False
         if not can_switch_off(monotonic(), self._last_dispatch, self.delay_between_switchoff):
             _LOGGER.debug("Delay between switchoffs not elapsed, skipping")
-            return
+            return False
 
         device = select_next_to_switch_off(self.devices, self.devices_switched_off + list(self.pending_commands), self._is_device_on)
         if device is None:
             _LOGGER.debug("No powered-on device found to shed")
-            return
+            return False
 
-        await self._issue_command(device, "off", self._device_power(device))
+        return await self._issue_command(device, "off", self._device_power(device))
 
     # --- restore -----------------------------------------------------------
 
@@ -443,7 +450,7 @@ class LoadManagerController:
             return
         await self._issue_command(device, "on", device_power)
 
-    async def _issue_command(self, device: Device, target: str, power: float) -> None:
+    async def _issue_command(self, device: Device, target: str, power: float) -> bool:
         """Persist intent before dispatch; unresolved commands block restoration.
 
         Dispatch without waiting for the service handler to finish.
@@ -452,7 +459,7 @@ class LoadManagerController:
         """
         if (self.blocked or self.power_error or device.entity_id in self.pending_commands
                 or (target == "on" and self.pending_command) or not self.is_active or self._stopping):
-            return
+            return False
         expected = target
         if device.entity_type == "climate":
             state = self.hass.states.get(device.entity_id)
@@ -474,13 +481,14 @@ class LoadManagerController:
             del self.pending_commands[device.entity_id]
             if saved:
                 await self._async_save_storage()
-            return
+            return False
         if target == "off":
             self._last_dispatch = monotonic()
             await self._turn_off(device)
         else:
             await self._turn_on(device)
         await self._reconcile_command()
+        return True
 
     async def _reconcile_command(self) -> None:
         for command in list(self.pending_commands.values()):

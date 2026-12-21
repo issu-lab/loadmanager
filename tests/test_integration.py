@@ -113,7 +113,7 @@ async def test_aggressive_switch_derives_from_normal(hass: HomeAssistant) -> Non
     assert sm.timer_yellow_seconds <= normal_ty    # /3 + floor
     assert sm.timer_red_seconds <= normal_tr
     # restoration untouched
-    assert controller.restore_logic.delay_restore_minutes == 1
+    assert controller.restore_logic.delay_restore_seconds == 60
     assert controller.restore_logic.exponential_pause_base == 5
 
     await controller.async_set_aggressive(False)
@@ -351,7 +351,7 @@ async def test_frontend_module_survives_entry_reload(hass, monkeypatch):
     resource, = http.async_register_static_paths.await_args.args[0]
     assert Path(resource.path).name == "loadmanager-card.js"
     assert Path(resource.path).is_file()
-    assert resource.url_path == "/loadmanager/loadmanager-card-0.2.0b3.js"
+    assert resource.url_path == "/loadmanager/loadmanager-card-0.2.0b4.js"
     assert manager.urls == {resource.url_path}
 
 
@@ -436,3 +436,46 @@ async def test_slow_device_handler_does_not_block_next_shed(hass):
         release.set()
         await hass.async_block_till_done()
     assert calls == ["switch.first", "switch.second"]
+
+
+async def test_countdown_uses_later_gate_and_preserves_elapsed_time(hass, monkeypatch):
+    from custom_components.loadmanager import controller, sensor
+
+    devices = [{"name": name, "entity_id": f"switch.{name}", "priority": n}
+               for n, name in enumerate(("first", "second", "third"), 1)]
+    for device in devices:
+        hass.states.async_set(device["entity_id"], "on")
+    hass.states.async_set("sensor.house_power", "4500", {"unit_of_measurement": "W"})
+    c = controller.LoadManagerController(hass, "timers", {**CONFIG, "devices": devices,
+        "startup_limit": 0, "delay_between_switchoff": 15})
+    c.is_active = True
+    monkeypatch.setattr(controller, "monotonic", lambda: now)
+    dispatched = []
+
+    async def confirm(device):
+        dispatched.append(now)
+        hass.states.async_set(device.entity_id, "off")
+
+    monkeypatch.setattr(c, "_turn_off", confirm)
+    timer = sensor.DisconnectionCountdownSensor(c)
+    for now, expected in zip(range(0, 40, 5), (10, 5, 15, 10, 5, 15, 10, 5)):
+        await c.async_tick()
+        assert timer.native_value == expected
+    assert dispatched == [10, 25]
+    now = 40
+    await c.async_tick()
+    assert dispatched == [10, 25, 40]
+
+
+@pytest.mark.parametrize(("minutes", "seconds"), [(0, 0), (1.5, 90)])
+async def test_previous_beta_upgrade_and_reload(hass, minutes, seconds):
+    hass.states.async_set("sensor.house_power", "200", {"unit_of_measurement": "W"})
+    entry = MockConfigEntry(domain=DOMAIN, version=2, data=dict(CONFIG),
+                            options={"delay_restore_minutes": minutes, "suspension_minutes": 45})
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    for _ in range(2):
+        assert entry.version == 3
+        assert entry.runtime_data.restore_logic.delay_restore_seconds == seconds
+        assert entry.runtime_data.config["suspension_minutes"] == 45
+        assert await hass.config_entries.async_reload(entry.entry_id)

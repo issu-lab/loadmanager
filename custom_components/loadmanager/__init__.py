@@ -5,6 +5,7 @@ No AppDaemon. No MQTT. Pure HA core APIs.
 
 from __future__ import annotations
 
+from decimal import Decimal, ROUND_CEILING
 from pathlib import Path
 
 from homeassistant.config_entries import ConfigEntry
@@ -67,14 +68,21 @@ async def _async_reload_entry(hass: HomeAssistant, entry: LoadManagerConfigEntry
 
 
 async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Adopt ascending consecutive order once, retaining settings and identities."""
-    if entry.version > 2:
+    """Keep per-layer overrides and migrate minutes exactly once."""
+    if entry.version > 3:
         return False
-    if entry.version == 1:
-        from .config_flow import ordered_loads
-        data, options = dict(entry.data), dict(entry.options)
-        for values in (data, options):
-            if "devices" in values:
-                values["devices"] = ordered_loads(values["devices"])
-        hass.config_entries.async_update_entry(entry, data=data, options=options, version=2)
+    if entry.version == 3:
+        return True
+
+    from .config_flow import ordered_loads
+
+    data, options = dict(entry.data), dict(entry.options)
+    for values in (data, options):
+        if entry.version == 1 and "devices" in values:
+            values["devices"] = ordered_loads(values["devices"])
+        if "delay_restore_minutes" in values:
+            seconds = Decimal(str(values.pop("delay_restore_minutes"))) * 60
+            # A legacy fractional second must never shorten a configured delay.
+            values.setdefault("delay_restore_seconds", int(seconds.to_integral_value(rounding=ROUND_CEILING)))
+    hass.config_entries.async_update_entry(entry, data=data, options=options, version=3)
     return True

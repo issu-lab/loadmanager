@@ -22,7 +22,7 @@ from homeassistant.helpers import selector
 from .const import (
     CONF_CONTRACTED_POWER,
     CONF_DELAY_BETWEEN_SWITCHOFF,
-    CONF_DELAY_RESTORE_MINUTES,
+    CONF_DELAY_RESTORE_SECONDS,
     CONF_DEVICES,
     CONF_EXPONENTIAL_PAUSE_BASE,
     CONF_HYSTERESIS,
@@ -78,7 +78,7 @@ def _advanced_schema(power):
         vol.Optional(CONF_TIMER_RED_SECONDS, default=DEFAULTS[CONF_TIMER_RED_SECONDS]): _number(1, 1, "s"),
         vol.Optional(CONF_TIMER_YELLOW_SECONDS, default=DEFAULTS[CONF_TIMER_YELLOW_SECONDS]): _number(1, 1, "s"),
         vol.Optional(CONF_DELAY_BETWEEN_SWITCHOFF, default=DEFAULTS[CONF_DELAY_BETWEEN_SWITCHOFF]): _number(0, 1, "s"),
-        vol.Optional(CONF_DELAY_RESTORE_MINUTES, default=DEFAULTS[CONF_DELAY_RESTORE_MINUTES]): _number(0, 1, "min"),
+        vol.Optional(CONF_DELAY_RESTORE_SECONDS, default=DEFAULTS[CONF_DELAY_RESTORE_SECONDS]): _number(0, 1, "s"),
         vol.Optional(CONF_EXPONENTIAL_PAUSE_BASE, default=DEFAULTS[CONF_EXPONENTIAL_PAUSE_BASE]): _number(0, 1, "s"),
         vol.Optional(CONF_LOOP_INTERVAL_SECONDS, default=DEFAULTS[CONF_LOOP_INTERVAL_SECONDS]): _number(1, 1, "s"),
         vol.Optional(CONF_NOTIFICATION_SERVICE): selector.EntitySelector(
@@ -116,6 +116,15 @@ def _power_error(hass, entity_id):
     if state is None or state.attributes.get("unit_of_measurement") not in POWER_UNITS:
         return "invalid_power_sensor"
     return None
+
+
+def _timer_errors(data):
+    fields = (CONF_TIMER_RED_SECONDS, CONF_TIMER_YELLOW_SECONDS,
+              CONF_DELAY_BETWEEN_SWITCHOFF, CONF_DELAY_RESTORE_SECONDS,
+              CONF_EXPONENTIAL_PAUSE_BASE, CONF_LOOP_INTERVAL_SECONDS,
+              "max_power_age", "suspension_minutes")
+    return {key: "whole_duration" for key in fields
+            if key in data and not float(data[key]).is_integer()}
 
 
 def _global_errors(hass, data):
@@ -181,7 +190,7 @@ def insert_load(devices, load, position):
 class loadManagerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """Handle a config flow. Single instance."""
 
-    VERSION = 2
+    VERSION = 3
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None):
         # block a second instance
@@ -260,7 +269,7 @@ class loadManagerOptionsFlow(config_entries.OptionsFlow):
         errors = {}
         if user_input is not None:
             merged = {**current, **user_input}
-            errors = _global_errors(self.hass, merged)
+            errors = _timer_errors(user_input) or _global_errors(self.hass, merged)
             if not errors:
                 options = {**self.config_entry.options, **user_input}
                 options[CONF_NOTIFICATION_SERVICE] = user_input.get(CONF_NOTIFICATION_SERVICE)
@@ -273,10 +282,11 @@ class loadManagerOptionsFlow(config_entries.OptionsFlow):
             data_schema=self.add_suggested_values_to_schema(_advanced_schema(current[CONF_CONTRACTED_POWER]), current), errors=errors)
 
     async def async_step_protection(self, user_input=None):
-        if user_input is not None:
+        errors = _timer_errors(user_input or {})
+        if user_input is not None and not errors:
             return self.async_create_entry(data={**self._advanced_options, **user_input})
         minutes = self._advanced_options.get("suspension_minutes", 60)
-        return self.async_show_form(step_id="protection", data_schema=vol.Schema({
+        return self.async_show_form(step_id="protection", errors=errors, data_schema=vol.Schema({
             vol.Required("suspension_minutes", default=minutes): _number(1, 1, "min"),
         }))
 

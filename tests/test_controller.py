@@ -543,6 +543,38 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
         await c._switch_off_step()
         self.assertFalse(c.suspended)
 
+    async def test_zero_delay_respects_pause_and_power_then_restores(self):
+        self.config.update(delay_restore_seconds=0)
+        self.controller = self.make()
+        c = self.controller
+        c.is_active = True
+        self.effect = self.confirm
+        await c._switch_off_step()
+        with patch.object(adapter, "time", SimpleNamespace(time=lambda: c.last_switchoff_time + 2)):
+            await c._restore_step(100)
+        self.assertEqual(len(self.calls), 1)
+        with patch.object(adapter, "time", SimpleNamespace(time=lambda: c.last_switchoff_time + 6)):
+            await c._restore_step(2500)
+            self.assertEqual(len(self.calls), 1)
+            await c._restore_step(100)
+        self.assertEqual([x[1] for x in self.calls], ["turn_off", "turn_on"])
+
+    async def test_green_cancels_matured_threshold_during_interload_delay(self):
+        c = self.controller
+        c.delay_between_switchoff = 15
+        c._last_dispatch = 0
+        with patch.object(adapter, "monotonic", return_value=0) as clock:
+            for t, watts in ((0, 4100), (5, 4100), (10, 4100), (12, 0), (15, 4100), (20, 4100)):
+                clock.return_value = t
+                self.power(watts)
+                await c.async_tick()
+                if t == 12:
+                    self.assertEqual(c.zone, "green")
+                self.assertFalse(self.calls)
+            clock.return_value = 25
+            await c.async_tick()
+            self.assertEqual(len(self.calls), 1)
+
     async def test_gap_cancels_elapsed_time(self):
         self.power(4500)
         with patch.object(adapter, "monotonic", return_value=0) as clock:

@@ -76,7 +76,7 @@
           "timer_red_seconds": "Timer red seconds",
           "timer_yellow_seconds": "Timer yellow seconds",
           "delay_between_switchoff": "Delay between switchoff",
-          "delay_restore_minutes": "Delay restore minutes",
+          "delay_restore_seconds": "Restoration delay (s)",
           "exponential_pause_base": "Fixed pause after shedding",
           "loop_interval_seconds": "Loop interval seconds",
           "notification_service": "Notification service",
@@ -944,6 +944,7 @@
       "empty_name": "Enter a load name.",
       "invalid_order": "Disconnection order must be a whole number.",
       "invalid_hysteresis": "Reduce hysteresis in advanced settings to at most 10% of contracted power.",
+      "whole_duration": "Enter a whole number for the duration.",
       "storage_failed": "Save failed. Check state before resuming management."
     },
     "abort": {
