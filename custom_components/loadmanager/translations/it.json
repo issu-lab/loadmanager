@@ -57,7 +57,8 @@
     },
     "abort": {
       "already_configured": "È supportata una sola istanza.",
-      "too_many_loads": "Sono supportati al massimo 100 carichi."
+      "too_many_loads": "Sono supportati al massimo 100 carichi.",
+      "fix_settings_first": "Apri Configura per correggere i parametri non validi."
     }
   },
   "options": {
@@ -67,7 +68,8 @@
         "menu_options": {
           "advanced": "Impostazioni generali avanzate",
           "devices": "Carichi gestiti",
-          "recovery": "Risolvi comando in attesa"
+          "recovery": "Risolvi comando in attesa",
+          "repair": "Ripristino dati"
         }
       },
       "advanced": {
@@ -929,6 +931,42 @@
         "data": {
           "confirm": "Ho verificato fisicamente il dispositivo e confermo il suo stato"
         }
+      },
+      "repair": {
+        "title": "Ripristino dati",
+        "description": "Seleziona il carico da recuperare. Gli altri carichi conservano i propri dati.",
+        "data": {
+          "load": "Carico"
+        }
+      },
+      "confirm_repair": {
+        "title": "Ripristino dati",
+        "description": "Ambito del ripristino · {target}. Verifica i dispositivi prima di continuare. Il ripristino del singolo carico rimuove il suo ciclo dalla coda. Il ripristino generale elimina lo stato operativo, inclusi registro, sospensioni e comandi in attesa. Le impostazioni restano invariate. Nessun dispositivo verrà comandato. La gestione automatica resterà disattivata fino alla riattivazione manuale.",
+        "data": {
+          "confirm": "Ho verificato i dispositivi e confermo il ripristino"
+        }
+      },
+      "fix_settings": {
+        "title": "Correggi impostazioni",
+        "description": "Gestione sospesa. Correggi i parametri indicati · {fields}",
+        "data": {
+          "power_sensor": "Sensore di potenza totale",
+          "contracted_power": "Potenza contrattuale (W)",
+          "timer_red_seconds": "Attesa soglia rossa (s)",
+          "timer_yellow_seconds": "Attesa soglia gialla (s)",
+          "delay_between_switchoff": "Intervallo fra distacchi (s)",
+          "delay_restore_seconds": "Attesa di ripristino (s)",
+          "exponential_pause_base": "Pausa fissa dopo il distacco",
+          "loop_interval_seconds": "Intervallo di controllo (s)",
+          "notification_service": "Destinazione notifiche",
+          "yellow_factor": "Fattore soglia gialla",
+          "red_factor": "Fattore soglia rossa",
+          "hysteresis": "Isteresi (massimo 10% della potenza contrattuale)",
+          "max_power_age": "Età massima della lettura di potenza",
+          "suspension_minutes": "Sospensione per distacchi frequenti",
+          "startup_limit": "Cicli di avvio",
+          "devices": "Elenco carichi"
+        }
       }
     },
     "error": {
@@ -946,7 +984,8 @@
       "invalid_hysteresis": "Riduci l’isteresi entro il 10% della potenza contrattuale.",
       "whole_duration": "Inserisci un numero intero per la durata.",
       "storage_failed": "Salvataggio fallito. Verifica lo stato prima di riattivare la gestione.",
-      "timer_order": "Il timer rosso non può superare quello giallo."
+      "timer_order": "Il timer rosso non può superare quello giallo.",
+      "repair_confirm": "Conferma il ripristino per continuare."
     },
     "abort": {
       "loads_busy": "Prima di modificare i carichi, attendi il ripristino di quelli distaccati e la conferma dei comandi pendenti.",
@@ -955,7 +994,9 @@
       "not_loaded": "L’integrazione deve essere caricata.",
       "recovery_complete": "Comando risolto senza inviare comandi al dispositivo. La gestione automatica rimane spenta.",
       "configuration_changed": "La configurazione è cambiata in un altro editor. Riapri le impostazioni: la bozza non è stata salvata.",
-      "too_many_loads": "Sono supportati al massimo 100 carichi."
+      "too_many_loads": "Sono supportati al massimo 100 carichi.",
+      "repair_complete": "Dati ripristinati. Verifica i carichi e riattiva manualmente la gestione automatica.",
+      "repair_failed": "Salvataggio fallito. Gestione sospesa. Verifica lo spazio disponibile."
     }
   },
   "selector": {

@@ -39,7 +39,7 @@ class ZoneSensor(LoadManagerEntity, SensorEntity):
     """Current zone: green / yellow / red / unavailable / startup / off."""
 
     _unrecorded_attributes = frozenset({
-        "report_age_s", "report_interval_s", "red_timer", "yellow_timer",
+        "report_age_s", "report_interval_s", "late_reports_pct", "red_timer", "yellow_timer",
         "pending_command", "pending_commands",
     })
 
@@ -62,6 +62,10 @@ class ZoneSensor(LoadManagerEntity, SensorEntity):
             "pending_commands": [dict(cmd) for cmd in self._controller.pending_commands.values()],
             "storage_error": self._controller.storage_error,
             "power_error": self._controller.power_error,
+            "repair_available": bool(self._controller.repair_targets),
+            "invalid_settings": bool(self._controller.config_errors),
+            "irregular_reports": self._controller.irregular_reports,
+            "late_reports_pct": self._controller.late_percent,
             "storage_locked": self._controller.storage_locked,
             "settings_warnings": self._controller.settings_warnings,
             "no_shedding_candidate": self._controller.no_candidate,
@@ -70,7 +74,9 @@ class ZoneSensor(LoadManagerEntity, SensorEntity):
             "max_power_age": self._controller.config.get("max_power_age", 60),
             "power_status": self._controller.power_status,
             "slow_reports": self._controller.slow_reports,
-            "power_reliable": not (self._controller.power_error or self._controller.slow_reports),
+            "power_reliable": not (self._controller.config_errors or self._controller.power_error
+                                   or self._controller.slow_reports
+                                   or self._controller.irregular_reports),
             "yellow_timer": sm.yellow_timer,
             "red_timer": sm.red_timer,
             "yellow_threshold": sm.yellow_threshold,

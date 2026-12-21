@@ -18,6 +18,63 @@ def number(value):
     return type(value) in (float, int) and 0 <= value <= 1e15 and isfinite(value)
 
 
+def invalid_settings(config):
+    """Report malformed inputs separately from usable legacy duration warnings."""
+    errors = {}
+    for key, (low, high) in LIMITS.items():
+        if key not in config:
+            continue
+        value = config[key]
+        if (not number(value) or not float(value).is_integer()
+                or (key == "loop_interval_seconds" and value < 1)):
+            errors[key] = f"{key} ({low}–{high})"
+    for key, low, high in (("contracted_power", 50, None), ("yellow_factor", 1, 2),
+                           ("red_factor", 1, 3), ("startup_limit", 0, None)):
+        if key in config:
+            value = config[key]
+            if (not number(value) or value < low or (high and value > high)
+                    or (key == "startup_limit" and not float(value).is_integer())):
+                errors[key] = f"{key} ({low}–{high})" if high else f"{key} (≥ {low})"
+    if not {"red_factor", "yellow_factor"}.intersection(errors) and (
+            config.get("red_factor", 1.33) <= config.get("yellow_factor", 1.10)):
+        errors.update(red_factor="red_factor (1–3)", yellow_factor="yellow_factor (1–2)")
+    if not isinstance(config.get("power_sensor"), str) or not config["power_sensor"].startswith("sensor.") or not config["power_sensor"][7:]:
+        errors["power_sensor"] = "power_sensor (sensor.*)"
+    devices = config.get("devices", [])
+    if not isinstance(devices, list):
+        errors["devices"] = "devices (list)"
+    else:
+        seen = set()
+        for i, d in enumerate(devices, 1):
+            if not isinstance(d, dict):
+                errors["devices"] = f"devices[{i}]"
+                break
+            power = d.get("estimated_power", 0)
+            readings = power.values() if isinstance(power, dict) else [power]
+            if not all(number(v) for v in readings):
+                errors["devices"] = f"devices[{i}].estimated_power (≥ 0 W)"
+            if not number(d.get("priority", 1)) or not float(d.get("priority", 1)).is_integer():
+                errors["devices"] = f"devices[{i}].priority (1–100)"
+            if not isinstance(d.get("enabled", True), bool):
+                errors["devices"] = f"devices[{i}].enabled (true/false)"
+            if d.get("power_sensor") is not None and not isinstance(d["power_sensor"], str):
+                errors["devices"] = f"devices[{i}].power_sensor (sensor.*)"
+            entity = d.get("entity_id") or d.get("switch") or d.get("climate") or d.get("input_boolean")
+            if (not isinstance(entity, str) or not entity.startswith(("switch.", "climate.", "input_boolean."))
+                    or entity in seen or not entity.split(".", 1)[1]
+                    or (d.get("entity_type") and d["entity_type"] != entity.split(".", 1)[0])):
+                errors["devices"] = f"devices[{i}].entity_id (switch/climate/input_boolean)"
+                break
+            seen.add(entity)
+    return errors
+
+
+def diagnostic_config(config, errors):
+    safe = {k: v for k, v in config.items() if k not in errors}
+    safe.setdefault("power_sensor", "sensor.loadmanager_invalid_configuration")
+    return safe
+
+
 def hysteresis(config):
     limit = float(config.get("contracted_power", 3000)) / 10
     default = min(50, limit)
@@ -86,25 +143,33 @@ def recover(data, devices):
     result["pending_commands"] = list(pending.values())
     if not number(data.get("last_switchoff_time")):
         result["last_switchoff_time"] = None
-    blocked = {k: "invalid_data" for k in mapping(data.get("restore_blocks")) if k in keys}
+    # Older undifferentiated blocks may include damaged suspension data.
+    blocked = {k: "cycle" if reason == "cycle" else "protected"
+               for k, reason in mapping(data.get("restore_blocks")).items() if k in keys}
     saved = mapping(data.get("saved_climate_modes"))
     result["saved_climate_modes"] = {k: v for k, v in saved.items() if k in climate and v in modes}
     for k in climate.intersection(queue + list(pending)):
         if k not in result["saved_climate_modes"]:
-            blocked[k] = "invalid_data"
+            blocked.setdefault(k, "cycle")
     for field in ("observed_power", "frozen_power", "suspended"):
         result[field] = {}
         values = data.get(field, {})
         if field == "suspended" and not isinstance(values, dict):
-            blocked.update(dict.fromkeys(keys, "invalid_data"))
+            blocked.update(dict.fromkeys(keys, "protected"))
         for k, value in mapping(values).items():
             if field == "frozen_power" and k not in queue:
                 continue
             if k in keys:
                 if number(value) and (field != "suspended" or value <= 253402300799):
                     result[field][k] = value
-                elif field != "observed_power":
-                    blocked[k] = "invalid_data"
+                elif field == "suspended":
+                    blocked[k] = "protected"
+                elif field == "frozen_power":
+                    blocked.setdefault(k, "cycle")
+    result["observed_at"] = {k: stamp for k, stamp in mapping(data.get("observed_at")).items()
+                             if k in result["observed_power"] and number(stamp)}
+    result["observed_power"] = {k: v for k, v in result["observed_power"].items()
+                                if k in result["observed_at"]}
     result["restore_blocks"] = blocked
     result["restores"] = {
         k: sorted(t for t in sequence(items) if number(t))[-2:]

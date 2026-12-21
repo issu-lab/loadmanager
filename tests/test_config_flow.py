@@ -368,3 +368,60 @@ async def test_contract_reduction_offers_hysteresis_in_same_form(hass):
         result = await flow.async_configure(fid, {**values, "hysteresis": 30})
         assert result["reason"] == "reconfigure_successful"
         assert e.options["hysteresis"] == 30
+
+
+@pytest.mark.parametrize("full", [True, False])
+async def test_guided_recovery_only_when_needed(hass, full):
+    states(hass)
+    e = entry(hass)
+    assert await hass.config_entries.async_setup(e.entry_id)
+    c = e.runtime_data
+    options = hass.config_entries.options
+    result = await options.async_init(e.entry_id)
+    assert "repair" not in result["menu_options"]
+    options.async_abort(result["flow_id"])
+    if full:
+        c.storage_locked = c.storage_error = True
+    else:
+        await c.async_set_active(True)
+        c.restore_blocks["switch.heater"] = "protected"
+        c.devices_switched_off.append("switch.heater")
+        c.suspended["switch.heater"] = 2000000000
+    result = await options.async_init(e.entry_id)
+    assert "repair" in result["menu_options"]
+    fid = result["flow_id"]
+    result = await options.async_configure(fid, {"next_step_id": "repair"})
+    if not full:
+        result = await options.async_configure(fid, {"load": "switch.heater"})
+    assert result["step_id"] == "confirm_repair"
+    result = await options.async_configure(fid, {"confirm": False})
+    assert result["errors"] == {"base": "repair_confirm"}
+    assert c.repair_targets
+    result = await options.async_configure(fid, {"confirm": True})
+    assert result["reason"] == "repair_complete"
+    assert not c.is_active and not c.repair_targets and not c.devices_switched_off
+    assert hass.states.get("switch.heater").state == "on"
+    if not full:
+        assert c.suspended["switch.heater"] == 2000000000
+    assert await hass.config_entries.async_reload(e.entry_id)
+    assert not e.runtime_data.is_active
+    assert not e.runtime_data.repair_targets
+
+
+@pytest.mark.parametrize(("key", "good"), [("loop_interval_seconds", 5),
+    ("contracted_power", 3000), ("timer_yellow_seconds", 100), ("suspension_minutes", 60)])
+async def test_fix_malformed_configuration(hass, key, good):
+    states(hass)
+    e = entry(hass, {key: "oops"})
+    assert await hass.config_entries.async_setup(e.entry_id)
+    c = e.runtime_data
+    assert key in c.config_errors
+    await c.async_set_active(True)
+    assert not c.is_active and e.options[key] == "oops"
+    options = hass.config_entries.options
+    result = await options.async_init(e.entry_id)
+    assert result["step_id"] == "fix_settings"
+    await options.async_configure(result["flow_id"], {key: good})
+    await hass.async_block_till_done()
+    assert e.options[key] == good
+    assert not e.runtime_data.config_errors

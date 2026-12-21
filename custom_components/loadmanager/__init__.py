@@ -5,7 +5,7 @@ No AppDaemon. No MQTT. Pure HA core APIs.
 
 from __future__ import annotations
 
-from decimal import Decimal, ROUND_CEILING
+from decimal import Decimal, InvalidOperation, ROUND_CEILING
 from pathlib import Path
 
 from homeassistant.config_entries import ConfigEntry
@@ -14,13 +14,13 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.components import persistent_notification
 from homeassistant.helpers.event import async_track_state_change_event, async_track_state_report_event
 
-from .validation import hysteresis
 from homeassistant.helpers import config_validation as cv
 from homeassistant.loader import async_get_integration
 from homeassistant.setup import async_when_setup
 
 from .const import DOMAIN, PLATFORMS
 from .controller import LoadManagerController
+from .validation import hysteresis, invalid_settings
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
@@ -59,8 +59,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: LoadManagerConfigEntry) 
 
     try:
         await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-        for track in (async_track_state_change_event, async_track_state_report_event):
-            entry.async_on_unload(track(hass, [controller.power_sensor], report))
+        if not controller.config_errors:
+            for track in (async_track_state_change_event, async_track_state_report_event):
+                entry.async_on_unload(track(hass, [controller.power_sensor], report))
         await controller.async_start()
         entry.async_on_unload(hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, controller.async_shutdown))
     except BaseException:
@@ -96,14 +97,22 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     data, options = dict(entry.data), dict(entry.options)
     for values in (data, options):
         values.pop("cycle_protection", None)
-        if entry.version == 1 and "devices" in values:
+        if entry.version == 1 and "devices" in values and "devices" not in invalid_settings(values):
             values["devices"] = ordered_loads(values["devices"])
         if "delay_restore_minutes" in values:
-            seconds = Decimal(str(values.pop("delay_restore_minutes"))) * 60
-            # A legacy fractional second must never shorten a configured delay.
-            values.setdefault("delay_restore_seconds", int(seconds.to_integral_value(rounding=ROUND_CEILING)))
+            minutes = values.pop("delay_restore_minutes")
+            try:
+                seconds = Decimal(str(minutes)) * 60
+                if not seconds.is_finite() or abs(seconds) > 10**15:
+                    raise ValueError
+                # Never shorten a legacy fractional delay.
+                values.setdefault("delay_restore_seconds", int(seconds.to_integral_value(rounding=ROUND_CEILING)))
+            except (InvalidOperation, ValueError):
+                # Require an explicit replacement in seconds before starting.
+                values.setdefault("delay_restore_seconds", None)
     config = {**data, **options}
-    corrected = hysteresis(config)
+    corrected = (config.get("hysteresis") if "contracted_power" in invalid_settings(config)
+                 else hysteresis(config))
     if "hysteresis" in config and corrected != config["hysteresis"]:
         layer = options if "hysteresis" in options else data
         layer["hysteresis"] = corrected

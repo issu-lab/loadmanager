@@ -446,6 +446,7 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(other.restore_candidate, "switch.heater")
 
     async def test_ram_observations_flush_dirty_only_and_shutdown(self):
+        self.states["sensor.heater"].last_reported = datetime.now()
         c = self.controller
         with patch.object(adapter, "monotonic", return_value=0) as clock:
             await c.async_tick()
@@ -637,7 +638,10 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
                 if now == 15:
                     self.assertEqual(c.zone, "yellow")
                     self.assertEqual(len(self.calls), 1)
-            self.assertEqual(len(self.calls), 2)
+            self.assertEqual(len(self.calls), 1)
+            for now in range(25, 121, 5):
+                await c.async_tick()
+                self.assertEqual(len(self.calls), 2 if now == 120 else 1)
 
     async def test_skip_and_resume_lifo_but_never_bypass_budget(self):
         c = self.prepare_restore()
@@ -742,6 +746,128 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(c.event_log.events), 1)
         self.assertEqual(c.restore_block("switch.heater"), "invalid_data")
         self.assertIsNone(c.restore_candidate)
+
+
+    async def test_late_confirmation_inside_hysteresis(self):
+        c = self.controller
+        c.devices.append(adapter.Device("Other", "switch.other", "switch", priority=2))
+        self.states["switch.other"] = SimpleNamespace(state="on")
+        with patch.object(adapter, "monotonic", side_effect=lambda: now):
+            for now in range(0, 241, 5):
+                self.power(4500 if now <= 10 else 3300 if now == 15 else 3290)
+                if now == 120:
+                    self.states["switch.heater"].state = "off"
+                await c.async_tick()
+                if now >= 15:
+                    self.assertEqual(c.state_manager.yellow_timer, 0)
+                    self.assertIsNone(c.shedding_candidate)
+            self.assertEqual(len(self.calls), 1)
+            for now in (245, 250, 255):
+                self.power(4500)
+                await c.async_tick()
+                self.assertEqual(len(self.calls), 2 if now == 255 else 1)
+
+    async def test_manual_feedback_clears_only_cycle_damage(self):
+        key = "switch.heater"
+        for field in ("frozen_power", "suspended"):
+            c = self.make()
+            c._store.data = {"is_active": True, "devices_switched_off": [key],
+                             field: {key: "corrupt"}}
+            await c._async_load_storage()
+            self.assertEqual(c.restore_block(key), "invalid_data")
+            await c.async_tick()
+            self.assertEqual(key in c.restore_blocks, field == "suspended")
+            self.assertEqual("invalid_load" in c._alerts, field == "suspended")
+            self.assertEqual(key in c._store.data["restore_blocks"], field == "suspended")
+        self.assertFalse(self.calls)
+
+    async def test_damaged_climate_cycle_can_restore_after_new_shed(self):
+        key = "climate.room"
+        self.config["devices"] = [{"entity_id": key, "name": "Room", "estimated_power": 900}]
+        self.states[key] = SimpleNamespace(state="off")
+        c = self.make()
+        c._store.data = {"is_active": True, "devices_switched_off": [key],
+                         "saved_climate_modes": {key: "corrupt"}}
+        await c._async_load_storage()
+        self.assertIsNone(c.restore_candidate)
+        self.states[key].state = "cool"
+        await c.async_tick()
+        self.assertFalse(c.restore_blocks)
+        self.effect = self.confirm
+        await c._switch_off_step()
+        other = self.make()
+        other._store = c._store
+        await other._async_load_storage()
+        self.assertEqual(other.restore_candidate, key)
+        self.assertEqual(other.saved_climate_modes[key], "cool")
+
+    async def test_single_gap_does_not_trigger_irregular_warning(self):
+        c = self.controller
+        for i in range(20):
+            self.states["sensor.total"].last_reported = datetime.fromtimestamp(
+                1000 + i * 5 + (115 if i >= 9 else 0))
+            await c.async_tick()
+        self.assertEqual(c.report_interval, 5)
+        self.assertEqual(c.late_percent, 5.3)
+        self.assertFalse(c.irregular_reports or c.slow_reports)
+
+    async def test_cadence_median_and_irregular_threshold(self):
+        c = self.controller
+        start = adapter.time.time() - 80
+        for i in range(11):
+            self.states["sensor.total"].last_reported = datetime.fromtimestamp(start)
+            await c.async_tick()
+            if i < 10:
+                self.assertIsNone(c.report_interval)
+                self.assertFalse(c.irregular_reports)
+            start += 20 if i in (0, 4) else 5
+        self.assertEqual(c.report_interval, 5)
+        self.assertEqual(c.late_percent, 20)
+        self.assertTrue(c.irregular_reports)
+        self.assertFalse(c.slow_reports)
+        self.assertFalse(c.power_error)
+
+    async def test_individual_report_and_observation_age(self):
+        c = self.controller
+        device = c.devices[0]
+        self.states["sensor.heater"].state = "1900"
+        self.states["sensor.heater"].last_reported = datetime.fromtimestamp(10000)
+        with patch.object(adapter.time, "time", return_value=10300) as clock:
+            await c.async_tick()
+            self.assertEqual(c.managed_loads[0]["measured_w"], 1900)
+            clock.return_value += 1
+            self.assertTrue(c.managed_loads[0]["measurement_stale"])
+            self.assertIsNone(c.managed_loads[0]["measured_w"])
+            await c.async_stop()
+            other = self.make()
+            other._store = c._store
+            await other._async_load_storage()
+            clock.return_value = 10000 + 86400
+            self.assertEqual(other._device_power(device), 1900)
+            clock.return_value += 1
+            self.assertEqual(other._device_power(device), 1000)
+            self.assertIsNone(other.managed_loads[0]["last_positive_w"])
+            other.frozen_power[device.entity_id] = 1900
+            self.assertEqual(other._device_power(device), 1900)
+
+    async def test_legacy_observation_without_date_is_untrusted(self):
+        c = self.controller
+        c._store.data = {"observed_power": {"switch.heater": 2500}}
+        await c._async_load_storage()
+        self.assertEqual(c._device_power(c.devices[0]), 1000)
+
+    async def test_failed_reset_keeps_storage_locked(self):
+        c = self.make()
+        c._store.data = {"is_active": "broken"}
+        await c._async_load_storage()
+        with patch.object(c._store, "async_save", return_value=None):
+            self.assertEqual(await c.async_repair("all"), "repair_failed")
+        self.assertTrue(c.storage_locked)
+        self.assertEqual(c._store.data, {"is_active": "broken"})
+        self.assertIsNone(await c.async_repair("all"))
+        self.assertFalse(c.storage_locked)
+        self.assertFalse(c._store.data["is_active"])
+        self.assertFalse(self.calls)
 
 
 if __name__ == "__main__":

@@ -19,6 +19,7 @@ import json
 from collections import deque
 import logging
 import math
+from statistics import median
 import time
 from time import monotonic
 from datetime import timedelta
@@ -30,7 +31,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.storage import Store
 
-from .validation import recover, settings_warnings, hysteresis
+from .validation import diagnostic_config, invalid_settings, recover, settings_warnings, hysteresis
 from .const import DEFAULT_SUSPENSION_MINUTES, STORAGE_KEY, STORAGE_VERSION
 from .core import (
     CLIMATE_OFF,
@@ -103,6 +104,10 @@ class LoadManagerController:
     def __init__(self, hass: HomeAssistant, entry_id: str, config: dict[str, Any]) -> None:
         self.hass = hass
         self.entry_id = entry_id
+        self.config_errors = invalid_settings(config)
+        # Keep the options UI accessible. Never run automation with placeholder values.
+        if self.config_errors:
+            config = diagnostic_config(config, self.config_errors)
         self.config = config
 
         self.is_active: bool = False
@@ -141,6 +146,7 @@ class LoadManagerController:
         self.devices_switched_off: list[str] = []  # entity ids
         self.saved_climate_modes: dict[str, str] = {}
         self.last_switchoff_time: float | None = None
+        self.observed_at = {}
         self.observed_power: dict[str, float] = {}
         self.pending_commands: dict[str, dict] = {}
         self.restores: dict[str, list[float]] = {}
@@ -158,11 +164,15 @@ class LoadManagerController:
         self.frozen_power = {}
         self.restore_blocks = {}
         self.storage_locked = False
+        self._resetting = False
         self.no_candidate = False
         self._trigger = None
         self.storage_error = False
         self.power_error = False
-        self.settings_warnings = settings_warnings(config)
+        self.settings_warnings = list(self.config_errors.values()) + settings_warnings(config)
+        self._yellow_interrupted = False
+        self.late_percent = None
+        self.irregular_reports = False
         self._reports = deque(maxlen=20)
         self._started = monotonic()
         self._had_power = False
@@ -192,19 +202,29 @@ class LoadManagerController:
 
     async def async_prepare(self) -> None:
         persistent_notification.async_dismiss(self.hass, f"loadmanager_{self.entry_id}_invalid_load")
-        await self._async_load_storage()
+        if not self.config_errors:
+            await self._async_load_storage()
         # Alerts survive a config-entry reload in Home Assistant.
-        for key in ("storage", "uncertain", "power", "slow", "settings", "exhausted", "damaged",
+        for key in ("storage", "uncertain", "power", "slow", "irregular", "settings", "exhausted", "damaged",
                     *("queue_" + d.entity_id for d in self.devices)):
             persistent_notification.async_dismiss(self.hass, f"loadmanager_{self.entry_id}_{key}")
         self._alert("damaged", self.storage_locked,
                     "Dati salvati illeggibili. Gestione sospesa. Verifica lo stato salvato.",
                     "Unreadable stored state. Management paused. Check stored data.")
         message = ", ".join(self.settings_warnings)
-        self._alert("settings", bool(message), "Verifica impostazioni · " + message,
-                    "Check settings · " + message)
+        if self.config_errors:
+            self._alert("settings", True,
+                        "Gestione sospesa. Correggi le impostazioni dell’integrazione · " + message,
+                        "Management paused. Correct integration settings · " + message)
+        else:
+            self._alert("settings", bool(message), "Verifica impostazioni · " + message,
+                        "Check settings · " + message)
 
     async def async_start(self) -> None:
+        if self.config_errors:
+            self.zone = ZONE_OFF
+            self._notify_entities()
+            return
         self._diagnostic = True
         try:
             await self.async_tick()
@@ -260,10 +280,8 @@ class LoadManagerController:
             return
         self.frozen_power = data["frozen_power"]
         self.restore_blocks = data["restore_blocks"]
-        self._alert("invalid_load", bool(self.restore_blocks),
-                    "Dati di ripristino non validi · " + ", ".join(self.restore_blocks),
-                    "Invalid restoration data · " + ", ".join(self.restore_blocks))
-        self.is_active = bool(data.get("is_active", False))
+        self._refresh_invalid_alert()
+        self.is_active = not self.config_errors and bool(data.get("is_active", False))
         self.aggressive = bool(data.get("aggressive", False))
         self.state_manager.set_aggressive(self.aggressive)
         self.devices_switched_off = list(data.get("devices_switched_off", []))
@@ -272,6 +290,7 @@ class LoadManagerController:
         self.event_log.restore_from_list(data.get("events", []))
         self.restore_logic.restore_from_dict(data.get("restore", {}))
         self.restore_logic.clear_ready_since()
+        self.observed_at = data["observed_at"]
         self.observed_power = dict(data.get("observed_power", {}))
         self.pending_commands = {cmd["entity_id"]: cmd for cmd in data["pending_commands"]}
         if self.last_switchoff_time is not None:
@@ -297,8 +316,41 @@ class LoadManagerController:
             self._alerts.discard(key)
             persistent_notification.async_dismiss(self.hass, uid)
 
-    async def _async_save_storage(self, *, force=False) -> bool:
+    @property
+    def repair_targets(self):
+        if self.config_errors:
+            return ()
         if self.storage_locked:
+            return ("all",)
+        return tuple(k for k in self.restore_blocks if k not in self.pending_commands)
+
+    async def async_repair(self, key):
+        """Apply a confirmed repair without dispatching or inferring any command."""
+        async with self._tick_lock:
+            if self._stopping or key not in self.repair_targets or self._resetting:
+                return "configuration_changed"
+            self._resetting = True
+            try:
+                await self.async_set_active(False)
+                if not await self._async_save_storage(force=True, repair=key):
+                    return "repair_failed"
+                self.storage_locked = False
+                self._alert("damaged", False)
+                if key != "all":
+                    self.restore_blocks.pop(key, None)
+                    if key in self.devices_switched_off:
+                        self._forget_shed(key)
+                    self._refresh_invalid_alert()
+                self._reset_timing()
+                self._check_queue(monotonic())
+                self.zone = ZONE_OFF
+                self._notify_entities()
+                return None
+            finally:
+                self._resetting = False
+
+    async def _async_save_storage(self, *, force=False, repair=None) -> bool:
+        if self.config_errors or (self.storage_locked and repair != "all"):
             return False
         async with self._save_lock:
             data = deepcopy({
@@ -310,6 +362,7 @@ class LoadManagerController:
                 "events": self.event_log.as_list(),
                 "restore": {"rejection_history": self.restore_logic.rejection_history},
                 "observed_power": self.observed_power,
+                "observed_at": self.observed_at,
                 "frozen_power": self.frozen_power,
                 "restore_blocks": self.restore_blocks,
                 "pending_command": self.pending_command,
@@ -317,11 +370,17 @@ class LoadManagerController:
                 "restores": self.restores,
                 "suspended": self.suspended,
             })
-            if self._saved is not None and not self.storage_error:
+            if repair and repair != "all":
+                data["restore_blocks"].pop(repair, None)
+                data["frozen_power"].pop(repair, None)
+                data["restore"]["rejection_history"].pop(repair, None)
+                if repair in data["devices_switched_off"]:
+                    data["devices_switched_off"].remove(repair)
+            if self._saved is not None and not self.storage_error and not repair:
                 if data == self._saved:
                     return True
                 if not force and monotonic() - self._saved_at < 300 and all(
-                    k == "observed_power" or self._saved.get(k) == v for k, v in data.items()
+                    k in ("observed_power", "observed_at") or self._saved.get(k) == v for k, v in data.items()
                 ):
                     return True
             self._store.written = False
@@ -380,12 +439,22 @@ class LoadManagerController:
                 self._ineligible.pop(key, None)
                 self._alert("queue_" + key, False)
 
+    def _refresh_invalid_alert(self):
+        self._alert("invalid_load", False)
+        self._alert("invalid_load", bool(self.restore_blocks),
+                    "Dati di ripristino non validi · " + ", ".join(self.restore_blocks),
+                    "Invalid restoration data · " + ", ".join(self.restore_blocks))
+
     def _forget_shed(self, key):
         self.devices_switched_off.remove(key)
+        if self.restore_blocks.get(key) == "cycle":
+            del self.restore_blocks[key]
+            self._refresh_invalid_alert()
         self.frozen_power.pop(key, None)
         self.restore_logic.clear_device_history(key)
 
     def _reset_timing(self):
+        self._yellow_interrupted = False
         self._continuing_overload = False
         self._red_start = None
         self._yellow_start = None
@@ -400,7 +469,7 @@ class LoadManagerController:
         await self.async_tick()
 
     async def async_tick(self) -> None:
-        if self._stopping or self._tick_lock.locked():
+        if self.config_errors or self._stopping or self._tick_lock.locked():
             return
         async with self._tick_lock:
             self.no_candidate = False
@@ -424,8 +493,13 @@ class LoadManagerController:
         limit = self.config.get("max_power_age", 60)
         self.report_age = max(0, time.time() - source.last_reported.timestamp()) if source else None
         reports = self._reports
-        if len(reports) > 1:
-            self.report_interval = (reports[-1] - reports[0]) / (len(reports) - 1)
+        if len(reports) >= 11:
+            intervals = [b - a for a, b in zip(reports, list(reports)[1:])]
+            self.report_interval = median(intervals)
+            deadline = min(limit, self.state_manager.timer_red_seconds)
+            late = sum(delta > deadline for delta in intervals)
+            self.late_percent = round(100 * late / len(intervals), 1)
+            self.irregular_reports = late * 5 >= len(intervals)
         stale = self.report_age is not None and self.report_age > limit
         self.power_error = value is None or stale
         if not self.power_error:
@@ -446,11 +520,15 @@ class LoadManagerController:
                     "Power missing or stale. Actions paused.")
         self.slow_reports = bool(self.report_interval and self.report_interval >
                                  min(limit, self.state_manager.timer_red_seconds))
+        self._alert("irregular", self.is_active and not self.power_error and self.irregular_reports,
+                    "Aggiornamenti irregolari del sensore di potenza.",
+                    "Irregular power sensor reports.")
         self._alert("slow", self.is_active and not self.power_error and self.slow_reports,
                     "Sensore lento. Verifica frequenza, timer rosso ed età massima.",
                     "Slow sensor. Check reporting interval, red timer and maximum age.")
 
     async def _run_tick(self) -> None:
+        was_pending = any(p["target"] == "off" for p in self.pending_commands.values())
         await self._reconcile_command()
         for key in list(self.devices_switched_off):
             d = self._device_by_entity_id(key)
@@ -514,7 +592,14 @@ class LoadManagerController:
             self._red_start = None
         elif self._red_start is None:
             self._red_start = now
-        if not sm.yellow_active:
+        # A late confirmation must not revive an interrupted overload inside hysteresis.
+        if was_pending and norm_p <= sm.yellow_threshold:
+            self._yellow_interrupted = True
+            self._continuing_overload = False
+        elif zone not in (ZONE_YELLOW, ZONE_RED) or (
+                norm_p > sm.yellow_threshold and avg_p > sm.yellow_threshold):
+            self._yellow_interrupted = False
+        if not sm.yellow_active or self._yellow_interrupted:
             self._yellow_start = None
         elif self._yellow_start is None:
             self._yellow_start = now
@@ -525,14 +610,14 @@ class LoadManagerController:
         if zone in (ZONE_RED, ZONE_YELLOW):
             self.restore_logic.clear_ready_since()
             remaining, self._trigger = self.next_threshold
-            if self.pending_low:
+            if self.shedding_paused:
                 return
             self.no_candidate = self.shedding_candidate is None
             self._overload_unmanaged = self.no_candidate and remaining <= 0
             if (remaining <= 0 or self.awaiting_shed) and await self._switch_off_step():
                 self._continuing_overload = True
                 self._red_start = now if zone == ZONE_RED else None
-                self._yellow_start = now if sm.yellow_active else None
+                self._yellow_start = now if sm.yellow_active and not self._yellow_interrupted else None
                 sm.reset_red_timer()
                 sm.reset_yellow_timer()
                 self.no_candidate = self.shedding_candidate is None
@@ -547,7 +632,11 @@ class LoadManagerController:
         red = (sm.timer_red_seconds - sm.red_timer, "red_threshold")
         if self.zone != ZONE_RED:
             return yellow
-        return min(red, yellow) if sm.yellow_active else red
+        return min(red, yellow) if sm.yellow_active and not self._yellow_interrupted else red
+
+    @property
+    def shedding_paused(self):
+        return self.pending_low or (self._yellow_interrupted and self.zone == ZONE_YELLOW)
 
     @property
     def pending_low(self):
@@ -567,7 +656,7 @@ class LoadManagerController:
         return max(0, self.delay_between_switchoff - (monotonic() - self._last_dispatch))
 
     async def _switch_off_step(self) -> bool:
-        if self.blocked or self.pending_low:
+        if self.blocked or self.shedding_paused:
             return False
         if not can_switch_off(monotonic(), self._last_dispatch, self.delay_between_switchoff):
             _LOGGER.debug("Delay between switchoffs not elapsed, skipping")
@@ -748,20 +837,30 @@ class LoadManagerController:
                 continue
             key = device.entity_id
             samples = self._samples.setdefault(key, RunningPeak())
+            if key in self.observed_at and not self._last_positive(key):
+                self.observed_at.pop(key, None)
+                self.observed_power.pop(key, None)
             on = self._is_device_on(device)
             source = self.hass.states.get(device.power_sensor)
             value = self._read_power(device.power_sensor) if on else None
-            stamp = source.last_reported.timestamp() if hasattr(source, "last_reported") else now
+            stamp = source.last_reported.timestamp() if hasattr(source, "last_reported") else time.time()
             samples.update(now, on, stamp, value, self.loop_interval)
             if value is not None and value > 0:
                 self.observed_power[key] = value
+                self.observed_at[key] = stamp
+
+    def _last_positive(self, key):
+        stamp = self.observed_at.get(key)
+        if stamp is None or not 0 <= time.time() - stamp <= 86400:
+            return 0
+        return self.observed_power.get(key, 0)
 
     def _device_power(self, device: Device) -> float:
         key = device.entity_id
         estimate = self._estimated_power(device)
         if self.frozen_power.get(key, 0) > 0:
             return max(estimate, self.frozen_power[key])
-        observed = parse_power(self.observed_power.get(key)) or 0.0
+        observed = self._last_positive(key)
         if device.power_sensor and self._is_device_on(device):
             value = self._read_power(device.power_sensor)
             if value is not None and value > 0:
@@ -865,12 +964,15 @@ class LoadManagerController:
 
     # --- helpers -----------------------------------------------------------
 
+    @staticmethod
+    def _load_stale(state):
+        return hasattr(state, "last_reported") and time.time() - state.last_reported.timestamp() > 300
+
     def _read_power(self, entity_id: str) -> float | None:
         state = self.hass.states.get(entity_id)
         if state is None:
             return None
-        if (entity_id != self.power_sensor and hasattr(state, "last_reported")
-                and time.time() - state.last_reported.timestamp() > self.config.get("max_power_age", 60)):
+        if entity_id != self.power_sensor and self._load_stale(state):
             return None
         value = parse_power(state.state)
         multiplier = {"W": 1, "kW": 1000, "MW": 1000000}.get(
@@ -895,14 +997,14 @@ class LoadManagerController:
     # --- user actions ------------------------------------------------------
 
     async def async_set_active(self, active: bool) -> None:
-        if self.storage_locked:
+        if self.storage_locked or (active and (self._resetting or self.config_errors)):
             return
         if self.is_active != active:
             self._reset_timing()
         self.is_active = active
         if not active:
             self.no_candidate = False
-            for alert in ("power", "slow", "exhausted"):
+            for alert in ("power", "slow", "irregular", "exhausted"):
                 self._alert(alert, False)
             self._missing_since = None
         await self._async_save_storage()
@@ -910,7 +1012,7 @@ class LoadManagerController:
 
     async def async_set_aggressive(self, aggressive: bool) -> None:
         """Toggle aggressive mode. Derived from normal config; restoration untouched."""
-        if self.storage_locked:
+        if self.storage_locked or self._resetting or self.config_errors:
             return
         self.aggressive = aggressive
         self.state_manager.set_aggressive(aggressive)
@@ -936,7 +1038,7 @@ class LoadManagerController:
                 state = "on" if self._is_device_on(device) else "off"
             measured = self._read_power(device.power_sensor) if device.power_sensor else None
             estimate = self._estimated_power(device)
-            observed = parse_power(self.observed_power.get(key)) or 0
+            observed = self._last_positive(key)
             if state == "on" and measured is not None and measured > 0:
                 observed = measured
             result.append({
@@ -946,6 +1048,8 @@ class LoadManagerController:
                 "restore_block": self.restore_block(key) if key in queued else None,
                 "state": state, "shed_by_loadmanager": key in queued,
                 "power_sensor": device.power_sensor, "measured_w": measured,
+                "measurement_stale": bool(device.power_sensor and
+                                          self._load_stale(self.hass.states.get(device.power_sensor))),
                 "estimated_w": estimate or None, "power_w": self._device_power(device) or None,
                 "last_positive_w": observed or None,
                 "recent_peak_w": self._samples[key].peak if key in self._samples else None,
@@ -955,7 +1059,7 @@ class LoadManagerController:
     @property
     def shedding_candidate(self) -> Device | None:
         """Same selection as the next shedding step, without issuing a command."""
-        if not self.is_active or self.blocked or self.pending_low or self.zone not in (ZONE_YELLOW, ZONE_RED):
+        if not self.is_active or self.blocked or self.shedding_paused or self.zone not in (ZONE_YELLOW, ZONE_RED):
             return None
         return select_next_to_switch_off(self.devices, self.devices_switched_off + list(self.pending_commands), self._is_device_on)
 

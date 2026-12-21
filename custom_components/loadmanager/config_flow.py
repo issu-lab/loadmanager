@@ -19,7 +19,7 @@ from homeassistant.const import CONF_NAME
 from homeassistant.data_entry_flow import section
 from homeassistant.helpers import selector
 
-from .validation import LIMITS
+from .validation import LIMITS, invalid_settings, diagnostic_config
 from .const import (
     CONF_CONTRACTED_POWER,
     CONF_DELAY_BETWEEN_SWITCHOFF,
@@ -143,7 +143,8 @@ def _global_errors(hass, data):
         return {"base": "timer_order"}
     if data.get(CONF_RED_FACTOR, 1.33) <= data.get(CONF_YELLOW_FACTOR, 1.10):
         return {"base": "invalid_settings"}
-    if data.get(CONF_HYSTERESIS, 0) > data[CONF_CONTRACTED_POWER] / 10:
+    band = data.get(CONF_HYSTERESIS, 0)
+    if not isinstance(band, (float, int)) or band > data[CONF_CONTRACTED_POWER] / 10:
         return {"base": "invalid_hysteresis"}
     error = _power_error(hass, data[CONF_POWER_SENSOR])
     return {CONF_POWER_SENSOR: error} if error else {}
@@ -246,6 +247,8 @@ class loadManagerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     async def async_step_reconfigure(self, user_input: dict[str, Any] | None = None):
         entry = self._get_reconfigure_entry()
+        if getattr(getattr(entry, "runtime_data", None), "config_errors", None):
+            return self.async_abort(reason="fix_settings_first")
         errors = _global_errors(self.hass, {**entry.data, **entry.options, **user_input}) if user_input is not None else {}
         if user_input is not None and not errors:
             return self.async_update_reload_and_abort(entry, data={**entry.data, **user_input},
@@ -280,7 +283,82 @@ class loadManagerOptionsFlow(config_entries.OptionsFlow):
         )
 
     async def async_step_init(self, user_input=None):
-        return self.async_show_menu(step_id="init", menu_options=["advanced", "devices", "recovery"])
+        controller = getattr(self.config_entry, "runtime_data", None)
+        if getattr(controller, "config_errors", None):
+            return await self.async_step_fix_settings()
+        menu = ["advanced", "devices", "recovery"]
+        if getattr(controller, "repair_targets", ()):
+            menu.append("repair")
+        return self.async_show_menu(step_id="init", menu_options=menu)
+
+    async def async_step_fix_settings(self, user_input=None):
+        current = self._current()
+        invalid = invalid_settings(current)
+        if not invalid:
+            return self.async_abort(reason="configuration_changed")
+        safe = diagnostic_config(current, invalid)
+        safe.setdefault(CONF_CONTRACTED_POWER, 3000)
+        selectors = {str(k): v for k, v in _advanced_schema(safe).schema.items()}
+        selectors["startup_limit"] = _number(0, 1)
+        selectors["devices"] = selector.ObjectSelector({"multiple": True})
+        errors = {}
+        if user_input is not None:
+            merged = {**current, **user_input}
+            if invalid_settings(merged):
+                errors = {"base": "invalid_settings"}
+            else:
+                errors = _timer_errors(user_input)
+                if CONF_POWER_SENSOR in user_input:
+                    error = _power_error(self.hass, user_input[CONF_POWER_SENSOR])
+                    if error:
+                        errors[CONF_POWER_SENSOR] = error
+                if merged.get(CONF_RED_FACTOR, 1.33) <= merged.get(CONF_YELLOW_FACTOR, 1.10):
+                    errors["base"] = "invalid_settings"
+                if ({CONF_TIMER_RED_SECONDS, CONF_TIMER_YELLOW_SECONDS} & user_input.keys()
+                        and merged.get(CONF_TIMER_RED_SECONDS, 10) > merged.get(CONF_TIMER_YELLOW_SECONDS, 100)):
+                    errors["base"] = "timer_order"
+            if not errors:
+                return self.async_create_entry(data={**self.config_entry.options, **user_input})
+        schema = vol.Schema({vol.Required(k): selectors[k] for k in invalid})
+        if "devices" in invalid and isinstance(current["devices"], list):
+            schema = self.add_suggested_values_to_schema(schema, {"devices": current["devices"]})
+        return self.async_show_form(step_id="fix_settings", errors=errors,
+            description_placeholders={"fields": ", ".join(invalid.values())}, data_schema=schema)
+
+    async def async_step_repair(self, user_input=None):
+        controller = getattr(self.config_entry, "runtime_data", None)
+        targets = getattr(controller, "repair_targets", ())
+        if not targets:
+            return self.async_abort(reason="configuration_changed")
+        if user_input is None:
+            self._repair_controller = controller
+        if controller is not self._repair_controller:
+            return self.async_abort(reason="configuration_changed")
+        if controller.storage_locked:
+            self._repair_target = "all"
+        elif user_input is None:
+            return self.async_show_form(step_id="repair", data_schema=vol.Schema({
+                vol.Required("load"): selector.SelectSelector({"options": list(targets)})
+            }))
+        else:
+            self._repair_target = user_input["load"]
+        return await self.async_step_confirm_repair()
+
+    async def async_step_confirm_repair(self, user_input=None):
+        controller = getattr(self.config_entry, "runtime_data", None)
+        target = self._repair_target
+        if controller is not self._repair_controller or target not in controller.repair_targets:
+            return self.async_abort(reason="configuration_changed")
+        errors = {}
+        if user_input is not None:
+            if user_input.get("confirm") is True:
+                result = await controller.async_repair(target)
+                return self.async_abort(reason=result or "repair_complete")
+            errors["base"] = "repair_confirm"
+        return self.async_show_form(step_id="confirm_repair", errors=errors,
+            description_placeholders={"target": target if target != "all" else
+                ("Tutti i dati operativi" if self.hass.config.language == "it" else "All operational data")},
+            data_schema=vol.Schema({vol.Required("confirm", default=False): selector.BooleanSelector()}))
 
     async def async_step_advanced(self, user_input=None):
         current = self._current()
