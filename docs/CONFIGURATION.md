@@ -346,7 +346,7 @@ arbitrary text inside the raw history list. The runtime diagnostic zone remains
 
 ## Upgrading and rolling back
 
-Back up Home Assistant before installation. Beta 0.2.0b4 migrates config entries
+Back up Home Assistant before installation. Starting with 0.2.0b4, loadManager migrates config entries
 to version 3. It converts `delay_restore_minutes` in both settings and overrides
 to `delay_restore_seconds` once. For example, 1.5 minutes becomes 90 seconds.
 Fractional seconds round up. The separate suspension duration stays in minutes.
