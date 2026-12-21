@@ -1,6 +1,6 @@
 # loadManager roadmap
 
-## 0.2.0b5 — Supervised acceptance
+## 0.2.0b6 — Supervised acceptance
 
 - [ ] Back up configuration and persistent storage. Verify the upgrade from
   0.1.0, 0.2.0b1 and 0.2.0b3, existing identities, recovery procedure and a single card registration
