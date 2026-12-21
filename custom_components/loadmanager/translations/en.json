@@ -53,7 +53,8 @@
       "empty_name": "Enter a load name.",
       "invalid_order": "Disconnection order must be a whole number.",
       "invalid_hysteresis": "Reduce hysteresis to at most 10% of contracted power.",
-      "timer_order": "Red delay cannot exceed yellow delay."
+      "timer_order": "Red delay cannot exceed yellow delay.",
+      "missing_estimate": "Enter a positive estimate or select a power sensor for automatic restoration."
     },
     "abort": {
       "already_configured": "Only one instance is supported.",
@@ -967,6 +968,25 @@
           "startup_limit": "Startup cycles",
           "devices": "Load list"
         }
+      },
+      "fix_device": {
+        "title": "Correct load",
+        "description": "Load {position}. Check the values before saving.",
+        "data": {
+          "name": "Name",
+          "entity_id": "Command entity",
+          "priority": "Disconnection order (1 = first)",
+          "power_sensor": "Load power sensor (optional)",
+          "estimated_power": "Estimated power (W)",
+          "enabled": "Managed",
+          "power_heat": "Estimated power — heat (W, climate only)",
+          "power_cool": "Estimated power — cool (W, climate only)",
+          "power_dry": "Estimated power — dry (W, climate only)",
+          "power_fan_only": "Estimated power — fan_only (W, climate only)",
+          "power_auto": "Estimated power — auto (W, climate only)",
+          "power_heat_cool": "Estimated power — heat_cool (W, climate only)",
+          "remove": "Remove this load"
+        }
       }
     },
     "error": {
@@ -985,7 +1005,8 @@
       "whole_duration": "Enter a whole number for the duration.",
       "storage_failed": "Save failed. Check state before resuming management.",
       "timer_order": "Red delay cannot exceed yellow delay.",
-      "repair_confirm": "Confirm recovery to proceed."
+      "repair_confirm": "Confirm recovery to proceed.",
+      "missing_estimate": "Enter a positive estimate or select a power sensor for automatic restoration."
     },
     "abort": {
       "loads_busy": "Wait until all shed loads are restored and any pending command is confirmed before editing loads.",

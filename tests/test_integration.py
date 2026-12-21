@@ -195,6 +195,7 @@ async def test_enum_states_countdown_and_event_reason(hass):
     assert last.native_value == 'none'
     c.is_active = True
     c.zone = 'yellow'
+    c.normalized_power = 3600
     c.state_manager.yellow_timer = 35
     assert timer.native_value == 0
     hass.states.async_set("switch.heater", "on")
@@ -242,7 +243,7 @@ async def test_restore_progress_and_visible_intervention(hass, monkeypatch):
     hass.states.async_set(device.entity_id, 'off')
     c.devices_switched_off.append(device.entity_id)
     from types import SimpleNamespace
-    monkeypatch.setattr('custom_components.loadmanager.sensor.time', SimpleNamespace(time=lambda: 1000, monotonic=lambda: 1000))
+    monkeypatch.setattr('custom_components.loadmanager.restoration.time', SimpleNamespace(time=lambda: 1000, monotonic=lambda: 1000))
     c.restore_logic.report_switch_off(device, 998)
     assert status.native_value == 'backoff'
     assert timer.native_value == 3
@@ -532,3 +533,49 @@ async def test_bad_first_tick_cannot_leave_timer(hass, monkeypatch):
     with pytest.raises(RuntimeError, match="first tick"):
         await c.async_start()
     assert c._unsub_time is None
+
+
+async def test_listener_lifetime_on_rename_disable_and_unload(hass):
+    hass.states.async_set("sensor.house_power", "200", {"unit_of_measurement": "W"})
+    entry = MockConfigEntry(domain=DOMAIN, data=dict(CONFIG))
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    c = entry.runtime_data
+    registry = er.async_get(hass)
+    initial = len(c._update_listeners)
+    for domain, key in (("sensor", "zone"), ("event", "events")):
+        entity = registry.async_get_entity_id(domain, DOMAIN, f"{entry.entry_id}_{key}")
+        for suffix in ("first", "second"):
+            new = f"{domain}.{suffix}"
+            registry.async_update_entity(entity, new_entity_id=new)
+            await hass.async_block_till_done()
+            assert len(c._update_listeners) == initial
+            entity = new
+    registry.async_update_entity(entity, disabled_by=er.RegistryEntryDisabler.USER)
+    await hass.async_block_till_done()
+    assert len(c._update_listeners) == initial - 2
+    await c.async_tick()
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert not c._update_listeners
+
+
+async def test_export_omits_personal_data(hass):
+    import json
+    from custom_components.loadmanager.diagnostics import async_get_config_entry_diagnostics
+    from custom_components.loadmanager.core import Event
+    entry = MockConfigEntry(domain=DOMAIN, data={**CONFIG, "name": "Private Example",
+        "notification_service": "notify.private", "devices": [
+        {"entity_id": "switch.private", "name": "Private room", "power_sensor": "sensor.private"}]})
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    c = entry.runtime_data
+    c.event_log.add(Event(12345678, "DISTACCO", "Private room", 1, 200))
+    c.suspended["switch.private"] = 12345678
+    c.pending_commands["switch.private"] = {"entity_id": "switch.private", "target": "off"}
+    data = await async_get_config_entry_diagnostics(hass, entry)
+    serialized = json.dumps(data).lower()
+    assert all(value not in serialized for value in ("private", "12345678", "sensor.house_power"))
+    assert data["pending_commands"] == 1
+    assert data["devices"][0]["pending"]
+    c.pending_commands.clear()

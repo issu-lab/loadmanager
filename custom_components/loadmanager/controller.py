@@ -19,7 +19,6 @@ import json
 from collections import deque
 import logging
 import math
-from statistics import median
 import time
 from time import monotonic
 from datetime import timedelta
@@ -31,7 +30,9 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.storage import Store
 
-from .validation import diagnostic_config, invalid_settings, recover, settings_warnings, hysteresis
+from .restoration import restoration_progress
+from .measurements import RunningPeak, cadence
+from .validation import has_estimate, diagnostic_config, invalid_settings, recover, settings_warnings, hysteresis
 from .const import DEFAULT_SUSPENSION_MINUTES, STORAGE_KEY, STORAGE_VERSION
 from .core import (
     CLIMATE_OFF,
@@ -54,38 +55,6 @@ from .core import (
 )
 
 _LOGGER = logging.getLogger(__name__)
-
-
-class RunningPeak:
-    """Monotonic queue of lower bounds from adjacent independent reports."""
-
-    def __init__(self):
-        self.elapsed = 0
-        self.last = self.previous = self.stamp = None
-        self.peaks = deque()
-
-    @property
-    def peak(self):
-        return self.peaks[0][1] if self.peaks else 0
-
-    def update(self, now, on, stamp, value, interval):
-        if self.last is not None and on and now - self.last <= 2 * interval:
-            self.elapsed += now - self.last
-        else:
-            self.previous = None
-        self.last = now if on else None
-        while self.peaks and self.elapsed - self.peaks[0][0] >= 1800:
-            self.peaks.popleft()
-        if not value or value < 0:
-            self.previous = None
-        elif stamp != self.stamp:
-            if self.previous:
-                confirmed = min(self.previous, value)
-                while self.peaks and self.peaks[-1][1] <= confirmed:
-                    self.peaks.pop()
-                self.peaks.append((self.elapsed, confirmed))
-            self.previous = value
-        self.stamp = stamp
 
 
 class VerifiedStore(Store):
@@ -159,6 +128,7 @@ class LoadManagerController:
         self._red_start = None
         self._yellow_start = None
         self._continuing_overload = False
+        self._overload_unmanaged = False
         self._alerts = set()
         self._ineligible = {}
         self.frozen_power = {}
@@ -197,6 +167,7 @@ class LoadManagerController:
         self._store = VerifiedStore(hass, STORAGE_VERSION, f"{STORAGE_KEY}.{entry_id}", atomic_writes=True)
         self._unsub_time = None
         self._update_listeners: list = []
+        self._progress_snapshot = None
 
     # --- lifecycle ---------------------------------------------------------
 
@@ -208,6 +179,12 @@ class LoadManagerController:
         for key in ("storage", "uncertain", "power", "slow", "irregular", "settings", "exhausted", "damaged",
                     *("queue_" + d.entity_id for d in self.devices)):
             persistent_notification.async_dismiss(self.hass, f"loadmanager_{self.entry_id}_{key}")
+        missing = [d.name for d in self.devices if d.enabled and not d.power_sensor
+                   and not has_estimate(d.estimated_power)]
+        persistent_notification.async_dismiss(self.hass, f"loadmanager_{self.entry_id}_estimate")
+        self._alert("estimate", bool(missing),
+                    "Aggiungi una stima o un sensore per il ripristino automatico · " + ", ".join(missing),
+                    "Add an estimate or a sensor for automatic restoration · " + ", ".join(missing))
         self._alert("damaged", self.storage_locked,
                     "Dati salvati illeggibili. Gestione sospesa. Verifica lo stato salvato.",
                     "Unreadable stored state. Management paused. Check stored data.")
@@ -247,12 +224,29 @@ class LoadManagerController:
         async with self._tick_lock:
             await self._async_save_storage(force=True)
 
-    def add_update_listener(self, listener) -> None:
+    def add_update_listener(self, listener):
+        """Return the unsubscribe callback owned by the entity lifecycle."""
         self._update_listeners.append(listener)
 
+        def remove():
+            if listener in self._update_listeners:
+                self._update_listeners.remove(listener)
+
+        return remove
+
     def _notify_entities(self) -> None:
-        for listener in self._update_listeners:
-            listener()
+        if not self._update_listeners:
+            return
+        self._progress_snapshot = restoration_progress(self)
+        try:
+            for listener in tuple(self._update_listeners):
+                listener()
+        finally:
+            self._progress_snapshot = None
+
+    @property
+    def restoration_progress(self):
+        return self._progress_snapshot or restoration_progress(self)
 
     # --- persistence -------------------------------------------------------
 
@@ -412,7 +406,7 @@ class LoadManagerController:
                      if not self.restore_block(k)), None)
 
     def restore_block(self, key):
-        device = self._device_by_entity_id(key)
+        device = self.device_by_entity_id(key)
         if key in self.restore_blocks:
             return "invalid_data"
         if self.suspended.get(key, 0) > time.time():
@@ -423,7 +417,7 @@ class LoadManagerController:
             return "unavailable"
         if self._raw_state(key) != CLIMATE_OFF and not self._is_device_on(device):
             return "unavailable"
-        if not self._device_power(device):
+        if not self.device_power(device):
             return "missing_power"
         return None
 
@@ -493,13 +487,8 @@ class LoadManagerController:
         limit = self.config.get("max_power_age", 60)
         self.report_age = max(0, time.time() - source.last_reported.timestamp()) if source else None
         reports = self._reports
-        if len(reports) >= 11:
-            intervals = [b - a for a, b in zip(reports, list(reports)[1:])]
-            self.report_interval = median(intervals)
-            deadline = min(limit, self.state_manager.timer_red_seconds)
-            late = sum(delta > deadline for delta in intervals)
-            self.late_percent = round(100 * late / len(intervals), 1)
-            self.irregular_reports = late * 5 >= len(intervals)
+        self.report_interval, self.late_percent, self.irregular_reports = cadence(
+            reports, min(limit, self.state_manager.timer_red_seconds))
         stale = self.report_age is not None and self.report_age > limit
         self.power_error = value is None or stale
         if not self.power_error:
@@ -531,11 +520,11 @@ class LoadManagerController:
         was_pending = any(p["target"] == "off" for p in self.pending_commands.values())
         await self._reconcile_command()
         for key in list(self.devices_switched_off):
-            d = self._device_by_entity_id(key)
+            d = self.device_by_entity_id(key)
             if d and key not in self.pending_commands and self._is_device_on(d):
                 self._forget_shed(key)
                 self.event_log.add(LoadManagerEvent(time.time(), "EXTERNAL", d.name,
-                                                    d.priority, self._device_power(d), "external"))
+                                                    d.priority, self.device_power(d), "external"))
         for key, until in list(self.suspended.items()):
             if time.time() >= until:
                 del self.suspended[key]
@@ -636,7 +625,10 @@ class LoadManagerController:
 
     @property
     def shedding_paused(self):
-        return self.pending_low or (self._yellow_interrupted and self.zone == ZONE_YELLOW)
+        # Keep elapsed average time, but never shed on a trailing average alone.
+        return self.pending_low or (self.zone == ZONE_YELLOW and (
+            self._yellow_interrupted or (self.normalized_power or 0) <= self.state_manager.yellow_threshold
+        ))
 
     @property
     def pending_low(self):
@@ -667,7 +659,7 @@ class LoadManagerController:
             _LOGGER.debug("No powered-on device found to shed")
             return False
 
-        return await self._issue_command(device, "off", self._device_power(device))
+        return await self._issue_command(device, "off", self.device_power(device))
 
     # --- restore -----------------------------------------------------------
 
@@ -682,7 +674,7 @@ class LoadManagerController:
         for other in list(self.restore_logic.ready_since):
             if other != entity_id:
                 self.restore_logic.ready_since.pop(other)
-        device = self._device_by_entity_id(entity_id)
+        device = self.device_by_entity_id(entity_id)
         if device is None:
             self.devices_switched_off.remove(entity_id)
             return
@@ -705,7 +697,7 @@ class LoadManagerController:
             return
 
         now = time.time()
-        device_power = self._device_power(device)
+        device_power = self.device_power(device)
         if device_power <= 0:
             self.restore_logic.clear_ready_since()
             return
@@ -761,7 +753,7 @@ class LoadManagerController:
 
     async def _reconcile_one(self, pending):
         key = pending["entity_id"]
-        device = self._device_by_entity_id(pending["entity_id"])
+        device = self.device_by_entity_id(pending["entity_id"])
         state = self.hass.states.get(pending["entity_id"])
         if device is None or state is None or state.state != pending["expected_state"]:
             if time.time() - pending.get("requested_at", 0) >= 30:
@@ -855,7 +847,7 @@ class LoadManagerController:
             return 0
         return self.observed_power.get(key, 0)
 
-    def _device_power(self, device: Device) -> float:
+    def device_power(self, device: Device) -> float:
         key = device.entity_id
         estimate = self._estimated_power(device)
         if self.frozen_power.get(key, 0) > 0:
@@ -935,7 +927,7 @@ class LoadManagerController:
             pending = self.pending_command
             if not pending or (expected is not None and pending is not expected):
                 return "no_pending"
-            device = self._device_by_entity_id(pending["entity_id"])
+            device = self.device_by_entity_id(pending["entity_id"])
             state = self.hass.states.get(pending["entity_id"])
             if device is None or state is None or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
                 return "state_unavailable"
@@ -988,7 +980,7 @@ class LoadManagerController:
             return None
         return state.state
 
-    def _device_by_entity_id(self, entity_id: str) -> Device | None:
+    def device_by_entity_id(self, entity_id: str) -> Device | None:
         for device in self.devices:
             if device.entity_id == entity_id:
                 return device
@@ -1048,9 +1040,11 @@ class LoadManagerController:
                 "restore_block": self.restore_block(key) if key in queued else None,
                 "state": state, "shed_by_loadmanager": key in queued,
                 "power_sensor": device.power_sensor, "measured_w": measured,
+                "needs_estimate": device.enabled and not device.power_sensor
+                                  and not has_estimate(device.estimated_power),
                 "measurement_stale": bool(device.power_sensor and
                                           self._load_stale(self.hass.states.get(device.power_sensor))),
-                "estimated_w": estimate or None, "power_w": self._device_power(device) or None,
+                "estimated_w": estimate or None, "power_w": self.device_power(device) or None,
                 "last_positive_w": observed or None,
                 "recent_peak_w": self._samples[key].peak if key in self._samples else None,
             })
@@ -1065,7 +1059,7 @@ class LoadManagerController:
 
     @property
     def shed_devices(self) -> list[Device]:
-        return [d for d in (self._device_by_entity_id(e) for e in self.devices_switched_off) if d is not None]
+        return [d for d in (self.device_by_entity_id(e) for e in self.devices_switched_off) if d is not None]
 
 
 def _device_from_config(data: dict[str, Any]) -> Device:

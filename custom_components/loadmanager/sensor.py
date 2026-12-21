@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import math
-import time
 from datetime import datetime
 
 from homeassistant.util import dt as dt_util
@@ -249,47 +248,6 @@ class DisconnectionCountdownSensor(LoadManagerEntity, SensorEntity):
                 "device": device.name if device else None}
 
 
-def _restoration_progress(c) -> tuple[str, int, str | None]:
-    """Read the controller's current restore gates without advancing any timer."""
-    if not c.is_active:
-        return "off", 0, None
-    if c.pending_command:
-        return "pending_command", 0, c.pending_command.get("entity_id")
-    if not c.devices_switched_off:
-        return "idle", 0, None
-    entity_id = c.restore_candidate
-    if not entity_id:
-        for key in reversed(c.devices_switched_off):
-            if c.restore_block(key) != "suspended":
-                return "load_unavailable", 0, key
-        key = min(c.devices_switched_off, key=c.suspended.get)
-        return "suspended", max(0, math.ceil(c.suspended[key] - time.time())), key
-    device = c._device_by_entity_id(entity_id)
-    if c.zone in ("unavailable", "startup") or c.average_power is None or c.normalized_power is None:
-        return "power_unavailable", 0, entity_id
-    state = c.hass.states.get(entity_id)
-    if device is None or not device.enabled or state is None or state.state != "off":
-        return "load_unavailable", 0, entity_id
-    power = c._device_power(device)
-    if power <= 0:
-        return "load_unavailable", 0, entity_id
-    logic = c.restore_logic
-    if c.zone != "green":
-        return "waiting_power", 0, entity_id
-    now = time.time()
-    last_off = logic.rejection_history.get(entity_id)
-    if last_off:
-        remaining = logic.exponential_pause_base - (now - float(last_off["timestamp"]))
-        if remaining > 0:
-            return "backoff", math.ceil(remaining), entity_id
-    if max(c.average_power, c.normalized_power) + power > logic.contracted_power:
-        return "waiting_power", 0, entity_id
-    ready = logic.ready_since.get(entity_id)
-    if ready is None:
-        return "checking", 0, entity_id
-    return "countdown", max(0, math.ceil(logic.delay_restore_seconds - (time.monotonic() - ready))), entity_id
-
-
 class RestorationCountdownSensor(LoadManagerEntity, SensorEntity):
     """Remaining time in the current timed restore phase, zero otherwise."""
 
@@ -301,11 +259,11 @@ class RestorationCountdownSensor(LoadManagerEntity, SensorEntity):
 
     @property
     def native_value(self) -> int:
-        return _restoration_progress(self._controller)[1]
+        return self._controller.restoration_progress.seconds
 
     @property
     def extra_state_attributes(self) -> dict:
-        phase, _, entity_id = _restoration_progress(self._controller)
+        phase, _, entity_id = self._controller.restoration_progress
         return {"phase": phase, "entity_id": entity_id}
 
 
@@ -324,16 +282,16 @@ class RestorationStatusSensor(LoadManagerEntity, SensorEntity):
 
     @property
     def native_value(self) -> str:
-        return _restoration_progress(self._controller)[0]
+        return self._controller.restoration_progress.phase
 
     @property
     def extra_state_attributes(self) -> dict:
         c = self._controller
-        phase, seconds, entity_id = _restoration_progress(c)
-        device = self._controller._device_by_entity_id(entity_id) if entity_id else None
+        phase, seconds, entity_id = c.restoration_progress
+        device = c.device_by_entity_id(entity_id) if entity_id else None
         expected = available = missing = None
         if device and phase in ("checking", "waiting_power", "countdown", "backoff"):
-            expected = c._device_power(device)  # load confirmed off, read only
+            expected = c.device_power(device)  # load confirmed off, read only
             available = c.contracted_power - max(c.average_power, c.normalized_power)
             if phase == "waiting_power" and c.zone == "green" and expected > available:
                 missing = math.ceil(expected - available)

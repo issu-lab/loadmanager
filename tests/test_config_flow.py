@@ -425,3 +425,31 @@ async def test_fix_malformed_configuration(hass, key, good):
     await hass.async_block_till_done()
     assert e.options[key] == good
     assert not e.runtime_data.config_errors
+
+
+async def test_new_load_needs_power_source(hass):
+    states(hass)
+    flow = hass.config_entries.flow
+    result = await flow.async_init(DOMAIN, context={"source": "user"})
+    fid = result["flow_id"]
+    await flow.async_configure(fid, {"name": "Test", "power_sensor": "sensor.total", "contracted_power": 3000})
+    result = await flow.async_configure(fid, {**LOAD, "estimated_power": 0})
+    assert result["errors"] == {"estimated_power": "missing_estimate"}
+    result = await flow.async_configure(fid, {**LOAD, "estimated_power": 0, "power_sensor": "sensor.other"})
+    assert result["step_id"] == "add_another"
+
+
+@pytest.mark.parametrize("bad", [{"name": 42}, {"priority": 0}, {"priority": 101},
+                                  {"estimated_power": {"invalid_mode": 200}}])
+async def test_fix_device_with_guided_editor(hass, bad):
+    states(hass)
+    other = {**LOAD, "entity_id": "switch.other", "priority": 2}
+    e = entry(hass, {"devices": [{**LOAD, **bad}, other]})
+    assert await hass.config_entries.async_setup(e.entry_id)
+    options = hass.config_entries.options
+    result = await options.async_init(e.entry_id)
+    assert result["step_id"] == "fix_device"
+    await options.async_configure(result["flow_id"], {**LOAD, "priority": 1})
+    await hass.async_block_till_done()
+    assert not e.runtime_data.config_errors
+    assert e.options["devices"][1] == other

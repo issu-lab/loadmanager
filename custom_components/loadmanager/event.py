@@ -24,7 +24,10 @@ class LoadManagerEvent(LoadManagerEntity, EventEntity):
         super().__init__(controller, "events", "Eventi Carichi")
         self._controller = controller
         self._latest = controller.event_log.events[0] if controller.event_log.events else None
-        controller.add_update_listener(self._on_update)
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        self.async_on_remove(self._controller.add_update_listener(self._on_update))
 
     def _on_update(self) -> None:
         # Several outstanding requests can receive feedback on the same tick.

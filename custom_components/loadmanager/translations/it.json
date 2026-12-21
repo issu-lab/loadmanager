@@ -53,7 +53,8 @@
       "empty_name": "Inserisci un nome del carico.",
       "invalid_order": "L’ordine deve essere un numero intero.",
       "invalid_hysteresis": "Riduci l’isteresi entro il 10% della potenza contrattuale.",
-      "timer_order": "Il timer rosso non può superare quello giallo."
+      "timer_order": "Il timer rosso non può superare quello giallo.",
+      "missing_estimate": "Inserisci una stima positiva o scegli un sensore di potenza per il ripristino automatico."
     },
     "abort": {
       "already_configured": "È supportata una sola istanza.",
@@ -967,6 +968,25 @@
           "startup_limit": "Cicli di avvio",
           "devices": "Elenco carichi"
         }
+      },
+      "fix_device": {
+        "title": "Correggi carico",
+        "description": "Carico {position}. Verifica i dati prima di salvare.",
+        "data": {
+          "name": "Nome",
+          "entity_id": "Entità comandata",
+          "priority": "Ordine di distacco (1 = primo)",
+          "power_sensor": "Sensore di potenza del carico (facoltativo)",
+          "estimated_power": "Potenza stimata (W)",
+          "enabled": "Gestito",
+          "power_heat": "Potenza stimata — riscaldamento (W, solo climate)",
+          "power_cool": "Potenza stimata — raffrescamento (W, solo climate)",
+          "power_dry": "Potenza stimata — deumidificazione (W, solo climate)",
+          "power_fan_only": "Potenza stimata — ventilazione (W, solo climate)",
+          "power_auto": "Potenza stimata — automatica (W, solo climate)",
+          "power_heat_cool": "Potenza stimata — caldo/freddo (W, solo climate)",
+          "remove": "Elimina questo carico"
+        }
       }
     },
     "error": {
@@ -985,7 +1005,8 @@
       "whole_duration": "Inserisci un numero intero per la durata.",
       "storage_failed": "Salvataggio fallito. Verifica lo stato prima di riattivare la gestione.",
       "timer_order": "Il timer rosso non può superare quello giallo.",
-      "repair_confirm": "Conferma il ripristino per continuare."
+      "repair_confirm": "Conferma il ripristino per continuare.",
+      "missing_estimate": "Inserisci una stima positiva o scegli un sensore di potenza per il ripristino automatico."
     },
     "abort": {
       "loads_busy": "Prima di modificare i carichi, attendi il ripristino di quelli distaccati e la conferma dei comandi pendenti.",

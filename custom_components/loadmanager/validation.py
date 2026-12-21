@@ -2,6 +2,14 @@
 
 from math import isfinite
 
+HVAC_POWER_MODES = ("heat", "cool", "dry", "fan_only", "auto", "heat_cool")
+
+
+def has_estimate(power):
+    values = power.values() if isinstance(power, dict) else (power,)
+    return any(number(value) and value > 0 for value in values)
+
+
 LIMITS = {
     "timer_yellow_seconds": (1, 600),
     "timer_red_seconds": (1, 60),
@@ -51,9 +59,14 @@ def invalid_settings(config):
                 break
             power = d.get("estimated_power", 0)
             readings = power.values() if isinstance(power, dict) else [power]
+            if "name" in d and (not isinstance(d["name"], str) or not d["name"].strip()):
+                errors["devices"] = f"devices[{i}].name"
+            if isinstance(power, dict) and any(mode not in HVAC_POWER_MODES for mode in power):
+                errors["devices"] = f"devices[{i}].estimated_power (HVAC)"
             if not all(number(v) for v in readings):
                 errors["devices"] = f"devices[{i}].estimated_power (≥ 0 W)"
-            if not number(d.get("priority", 1)) or not float(d.get("priority", 1)).is_integer():
+            priority = d.get("priority", 1)
+            if not number(priority) or not float(priority).is_integer() or not 1 <= priority <= 100:
                 errors["devices"] = f"devices[{i}].priority (1–100)"
             if not isinstance(d.get("enabled", True), bool):
                 errors["devices"] = f"devices[{i}].enabled (true/false)"
@@ -115,7 +128,7 @@ def recover(data, devices):
         raise ValueError("Invalid management flags")
     if "pending_commands" in data and not {"is_active", "devices_switched_off"} <= data.keys():
         raise ValueError("Incomplete management state")
-    result = dict(data)
+    result = {"is_active": False, "aggressive": False, **data}
     queue = data.get("devices_switched_off", [])
     if (not isinstance(queue, list) or not all(isinstance(k, str) and "." in k for k in queue)
             or len(queue) != len(set(queue))):

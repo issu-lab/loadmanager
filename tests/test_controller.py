@@ -115,7 +115,7 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_off_sensor_zero_does_not_replace_estimate(self):
         c = self.prepare_restore()
-        self.assertEqual(c._device_power(c.devices[0]), 1000)
+        self.assertEqual(c.device_power(c.devices[0]), 1000)
         await c._restore_step(2900)
         self.assertFalse(self.calls)
         self.assertNotIn("switch.heater", c.restore_logic.ready_since)
@@ -125,14 +125,14 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
         self.states["sensor.heater"].state = "1.5"
         self.states["sensor.heater"].attributes["unit_of_measurement"] = "kW"
         await c.async_tick()
-        self.assertEqual(c._device_power(c.devices[0]), 1500)
+        self.assertEqual(c.device_power(c.devices[0]), 1500)
         self.states["switch.heater"].state = "off"
         self.states["sensor.heater"].state = "0"
         await c._async_save_storage()
         other = self.make()
         other._store = c._store
         await other._async_load_storage()
-        self.assertEqual(other._device_power(other.devices[0]), 1500)
+        self.assertEqual(other.device_power(other.devices[0]), 1500)
 
     async def test_unknown_restore_power_blocks_command(self):
         c = self.prepare_restore()
@@ -384,6 +384,7 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
         c.devices_switched_off = ["switch.heater"]
         c.is_active = True
         c.zone = "yellow"
+        c.normalized_power = 3600
         rows = c.managed_loads
         self.assertEqual([r["priority"] for r in rows], [1, 2, 3, 4])
         self.assertEqual([r["state"] for r in rows], ["on", "unavailable", "on", "unavailable"])
@@ -843,18 +844,18 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
             other._store = c._store
             await other._async_load_storage()
             clock.return_value = 10000 + 86400
-            self.assertEqual(other._device_power(device), 1900)
+            self.assertEqual(other.device_power(device), 1900)
             clock.return_value += 1
-            self.assertEqual(other._device_power(device), 1000)
+            self.assertEqual(other.device_power(device), 1000)
             self.assertIsNone(other.managed_loads[0]["last_positive_w"])
             other.frozen_power[device.entity_id] = 1900
-            self.assertEqual(other._device_power(device), 1900)
+            self.assertEqual(other.device_power(device), 1900)
 
     async def test_legacy_observation_without_date_is_untrusted(self):
         c = self.controller
         c._store.data = {"observed_power": {"switch.heater": 2500}}
         await c._async_load_storage()
-        self.assertEqual(c._device_power(c.devices[0]), 1000)
+        self.assertEqual(c.device_power(c.devices[0]), 1000)
 
     async def test_failed_reset_keeps_storage_locked(self):
         c = self.make()
@@ -868,6 +869,37 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(c.storage_locked)
         self.assertFalse(c._store.data["is_active"])
         self.assertFalse(self.calls)
+
+
+    async def test_yellow_expiry_requires_instantaneous_demand(self):
+        for low in (3000, 3300):
+            self.calls.clear()
+            c = self.make()
+            c.is_active = True
+            with patch.object(adapter, "monotonic", side_effect=lambda: now):
+                for now in range(0, 101, 5):
+                    self.power(3900 if now < 100 else low)
+                    await c.async_tick()
+                self.assertEqual(c.zone, "yellow")
+                self.assertEqual(c.state_manager.yellow_timer, 100)
+                self.assertIsNone(c.shedding_candidate)
+                self.assertFalse(self.calls)
+                now = 105
+                self.power(3600)
+                await c.async_tick()
+                self.assertEqual(len(self.calls), 1)
+
+    async def test_legacy_load_without_watts_can_still_shed(self):
+        self.config["devices"] = [{"name": "Legacy", "entity_id": "switch.heater"}]
+        c = self.make()
+        await c.async_prepare()
+        self.assertIn("estimate", c._alerts)
+        self.assertTrue(c.managed_loads[0]["needs_estimate"])
+        self.assertFalse(c.config_errors)
+        self.effect = self.confirm
+        await c.async_set_active(True)
+        await c._switch_off_step()
+        self.assertEqual(c.restore_block("switch.heater"), "missing_power")
 
 
 if __name__ == "__main__":

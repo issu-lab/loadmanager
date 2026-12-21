@@ -19,7 +19,7 @@ from homeassistant.const import CONF_NAME
 from homeassistant.data_entry_flow import section
 from homeassistant.helpers import selector
 
-from .validation import LIMITS, invalid_settings, diagnostic_config
+from .validation import HVAC_POWER_MODES, LIMITS, diagnostic_config, has_estimate, invalid_settings
 from .const import (
     CONF_CONTRACTED_POWER,
     CONF_DELAY_BETWEEN_SWITCHOFF,
@@ -103,7 +103,7 @@ def _advanced_schema(current):
 # Managed loads are collected initially and editable from the options menu.
 # Aggressive mode needs no extra fields: it is derived from the NORMAL values
 # above (see core.StateManager.set_aggressive).
-HVAC_POWER_MODES = ("heat", "cool", "dry", "fan_only", "auto", "heat_cool")
+
 DEVICE_SCHEMA = vol.Schema(
     {
         vol.Required(CONF_NAME): str,
@@ -175,15 +175,17 @@ def _device_data(data):
 def _device_errors(hass, data, devices, editing=None):
     if not data.get("name", "").strip():
         return {"name": "empty_name"}
-    if not float(data.get("priority", 1)).is_integer():
+    if not float(data.get("priority", 1)).is_integer() or not 1 <= data.get("priority", 1) <= MAX_LOADS:
         return {"priority": "invalid_order"}
     entity_id = data["entity_id"]
-    if any(d["entity_id"] == entity_id and d["entity_id"] != editing for d in devices):
+    if any(d.get("entity_id") == entity_id and entity_id != editing for d in devices):
         return {"entity_id": "duplicate_device"}
     if data.get("power_sensor"):
         error = _power_error(hass, data["power_sensor"])
         if error:
             return {"power_sensor": error}
+    elif not has_estimate(_device_data(data).get("estimated_power", 0)):
+        return {"estimated_power": "missing_estimate"}
     return {}
 
 
@@ -291,10 +293,61 @@ class loadManagerOptionsFlow(config_entries.OptionsFlow):
             menu.append("repair")
         return self.async_show_menu(step_id="init", menu_options=menu)
 
+    async def async_step_fix_device(self, user_input=None):
+        """Correct one damaged row at a time without committing a partial list."""
+        if self._current() != self._repair_original:
+            return self.async_abort(reason="configuration_changed")
+        rows = self._fixed_loads
+        i = self._bad_row
+        errors = {}
+        if user_input is not None:
+            others = [d for n, d in enumerate(rows) if n != i and isinstance(d, dict)]
+            errors = _device_errors(self.hass, user_input, others)
+            if not errors:
+                rows[i] = _device_data(user_input)
+                return await self.async_step_fix_settings()
+        source = rows[i] if isinstance(rows[i], dict) else {}
+        values = _device_form(source)
+        suggested = {}
+        for field, validator in DEVICE_SCHEMA.schema.items():
+            key = str(field)
+            if key not in values:
+                continue
+            try:
+                if key == "name" and not isinstance(values[key], str):
+                    continue
+                suggested[key] = validator(values[key])
+            except (TypeError, ValueError, vol.Invalid):
+                continue
+        return self.async_show_form(step_id="fix_device", errors=errors,
+            description_placeholders={"position": str(i + 1)},
+            data_schema=self.add_suggested_values_to_schema(DEVICE_SCHEMA, suggested))
+
     async def async_step_fix_settings(self, user_input=None):
         current = self._current()
+        if not hasattr(self, "_repair_original"):
+            self._repair_original = current
+        elif current != self._repair_original:
+            return self.async_abort(reason="configuration_changed")
+        fixed = {}
+        rows = current.get("devices")
+        if isinstance(rows, list) and "devices" in invalid_settings(current):
+            if not hasattr(self, "_fixed_loads"):
+                self._fixed_loads = list(rows)
+            seen = set()
+            for i, row in enumerate(self._fixed_loads):
+                if ("devices" in invalid_settings({"devices": [row]})
+                        or row.get("entity_id") in seen):
+                    self._bad_row = i
+                    return await self.async_step_fix_device()
+                if row.get("entity_id"):
+                    seen.add(row["entity_id"])
+            fixed["devices"] = self._fixed_loads
+            current = {**current, **fixed}
         invalid = invalid_settings(current)
         if not invalid:
+            if fixed:
+                return self.async_create_entry(data={**self.config_entry.options, **fixed})
             return self.async_abort(reason="configuration_changed")
         safe = diagnostic_config(current, invalid)
         safe.setdefault(CONF_CONTRACTED_POWER, 3000)
@@ -318,10 +371,8 @@ class loadManagerOptionsFlow(config_entries.OptionsFlow):
                         and merged.get(CONF_TIMER_RED_SECONDS, 10) > merged.get(CONF_TIMER_YELLOW_SECONDS, 100)):
                     errors["base"] = "timer_order"
             if not errors:
-                return self.async_create_entry(data={**self.config_entry.options, **user_input})
+                return self.async_create_entry(data={**self.config_entry.options, **fixed, **user_input})
         schema = vol.Schema({vol.Required(k): selectors[k] for k in invalid})
-        if "devices" in invalid and isinstance(current["devices"], list):
-            schema = self.add_suggested_values_to_schema(schema, {"devices": current["devices"]})
         return self.async_show_form(step_id="fix_settings", errors=errors,
             description_placeholders={"fields": ", ".join(invalid.values())}, data_schema=schema)
 
