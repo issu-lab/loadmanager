@@ -464,6 +464,8 @@ class LoadManagerCard extends HTMLElement {
     const attr = data.zone.attributes;
     if (attr.storage_locked) warnings.push(t("Dati salvati illeggibili · Gestione sospesa","Unreadable stored state · Management paused"));
     else if (attr.storage_error) warnings.push(t("Salvataggio fallito · Interventi sospesi","Storage failed · Actions paused"));
+    const unknownPower = loads.filter(d=>d.needs_estimate);
+    if (unknownPower.length) warnings.push(t("Aggiungi stima o sensore per il ripristino · ","Add an estimate or sensor for restoration · ")+unknownPower.map(d=>escapeText(d.name)).join(", "));
     if (attr.repair_available) warnings.push(t("Impostazioni dell’integrazione → Ripristino dati","Integration settings → Recover data"));
     if (attr.invalid_settings) warnings.push(t("Gestione sospesa · Correggi le impostazioni dell’integrazione","Management paused · Correct integration settings"));
     if (attr.no_shedding_candidate) warnings.push(t("Sovraccarico in corso · Nessun carico disponibile per il distacco",

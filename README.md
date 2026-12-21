@@ -32,15 +32,46 @@ and entities.
 | Setup difficulty | 🟡 Intermediate; requires conservative device estimates and supervised testing |
 | Documentation | README and configuration reference |
 | Stable version | `0.1.0` / GitHub tag `v0.1.0` |
-| Development version | `0.2.0b8` · supervised beta testing pending |
+| Development version | `0.2.0b9` · supervised beta testing pending |
 | Home Assistant | Minimum packaged version `2026.2.3`; automated runtime tests on that version |
 | Instances | One per Home Assistant |
 
 > [!WARNING]
-> The card and new sensors in 0.2.0b8 are awaiting supervised field tests.
+> The card and new sensors in 0.2.0b9 are awaiting supervised field tests.
 > Validate your own installation and device feedback before relying on automation. It can switch real loads and is not certified electrical
 > protection. The master starts **off** on a new installation. Never manage the
 > same loads with both loadManager and the AppDaemon Load Manager.
+
+## Design choices that affect your loads in the 0.2.0 beta
+
+> [!IMPORTANT]
+> **A load can stay off indefinitely.** A countdown of zero does not mean
+> power will return immediately. Check **Restoration status**, the pending
+> command and the available watts before intervening.
+
+| What you might see | Why it happens and what to check |
+|---|---|
+| A threshold is reached exactly | A new yellow or red condition starts only **above** its threshold. Hysteresis can keep an existing zone active at equality. |
+| Yellow remains visible after demand falls | The four-sample average controls yellow timing. **From b9**, at or below the instantaneous yellow threshold, yellow shedding waits. A matured timer can act on the next rise if the average stayed yellow. Red protection runs independently. |
+| A command is still awaiting confirmation | **All automatic restorations pause.** Retrying or adding another load with uncertain feedback could increase demand. Check the device, turn management off and use **Configure → Resolve pending command**. No automatic retry occurs. |
+| Another disconnection occurs before feedback arrives | During continuous overload, the next eligible load can be shed after the inter-load delay while instantaneous demand still exceeds yellow. A return to or below yellow during a pending disconnection breaks continuity and resets yellow timing. |
+| A smaller load could fit but remains off | The most recently shed eligible load keeps its place even when capacity is insufficient. Temporarily unavailable, disabled, suspended or unestimated loads are skipped without losing their place. |
+| A load has no usable power estimate | Zero watts is not a running-power budget. New loads need a positive estimate or a power sensor. Existing loads remain configured and can still be shed. Without a usable estimate or observation, automatic restoration waits. |
+| A manually restarted load is shed again | Manual activation ends the old cycle and preserves the original suspension deadline. After two automatic restorations in 30 minutes, another shed suspends automatic restoration for that load. Protection is always on. Only its duration is adjustable (default 60 minutes). |
+| Switching stops before a meter warning appears | Missing or stale total power pauses control immediately. The default age limit is 60 seconds. Initial acquisition allows 120 seconds before notification and a missing working meter allows 30 seconds. Stale readings during operation trigger an immediate warning. |
+| The meter shows slow or irregular reports | The median and late percentage are diagnostic only. They require ten intervals. Home Assistant counts repeated reports of the same value as fresh. Check the meter independently if its readings look frozen. |
+
+**Before recovering data**, inspect the actual devices and back up Home Assistant.
+Full recovery overwrites damaged operational data, including the queue and
+pending commands. It keeps configured loads and settings, sends no commands
+and leaves management off. [Recovery instructions](docs/CONFIGURATION.md#recovering-damaged-data)
+
+**What is stored** — Detailed load lists and cumulative event history remain available live. Recorder omits these changing attributes to limit database growth. Both countdown states retain their normal history.
+
+**After a restart**, the confirmed peak window and five-minute blocked-load
+warning timer start over in memory. Frozen estimates for queued loads and
+valid suspension deadlines survive. Existing usable durations outside the
+current selector limits raise a warning instead of changing silently.
 
 ## Why It Exists
 
@@ -111,14 +142,19 @@ loadManager never retries an unresolved command.
 After 30 seconds it warns in Home Assistant and through the configured
 notification target. Failed storage writes pause automatic actions.
 
-**Upgrading to 0.2.0b8** — Check the total meter's usual reporting interval.
+**Upgrading to 0.2.0b9** — Check existing loads for missing estimates.
+The card flags loads with neither a sensor nor a positive estimate.
+The diagnostic download omits device names, entity IDs, timestamps and
+event history. Review remaining power readings and settings before sharing.
+
+Check the total meter's usual reporting interval.
 A missing or stale report pauses control immediately. The zone sensor shows
 report age and cadence. Slow reporting raises a warning without changing the
 60-second default. Invalid hysteresis resets to 50 W or 10% of contracted
 power, whichever is lower.
 
 Individual load readings expire after five minutes. The latest positive
-observation is valid for 24 hours from the sensor report. Older versions
+observation is valid for 24 hours from the sensor report. Versions before 0.2.0b8
 stored no observation date, so those observations are ignored on upgrade.
 Check your configured estimates, especially for loads without regular reports.
 Power already saved for a queued load remains valid for that cycle.
@@ -165,7 +201,7 @@ are normalized in ascending numeric order, then renumbered 1..N; review the new
 order before enabling management after upgrading. Unique IDs, settings and the
 persistent shed queue are retained. The stored event history is not rewritten.
 
-## Optional dashboard card in 0.2.0b8
+## Optional dashboard card in 0.2.0b9
 
 The beta bundles the card and editor with the integration. The stable 0.1.0
 download linked below does not include them. Back up your Home Assistant
@@ -278,7 +314,7 @@ is manual.
 ## Configuration and First Use
 
 1. Select the total **power** sensor (W, kW or MW), contracted watts and instance name.
-2. Add at least one non-critical load, its priority and a conservative running-power estimate.
+2. Add at least one non-critical load, its priority and a positive running-power estimate or a power sensor. A conservative estimate is recommended even with a sensor.
 3. Review the created entities. **Automazione Carichi remains off** until enabled.
 4. In Configure, review advanced settings and individual loads. Order 1 is shed first; configure HVAC estimates for the modes actually used.
 5. Start with one supervised, non-critical load. Keep physical/manual override
@@ -309,7 +345,7 @@ python3 scripts/validate_package.py
 Open `tests/card.html` in a browser to exercise the bundled card with synthetic states and intercepted service calls. The page sets `document.body.dataset.result` to `pass` on success.
 
 GitHub validation runs local package/unit checks, the isolated runtime suite,
-Hassfest and Marketplace validation. A deterministic release ZIP includes
+a storage round trip on the current Home Assistant release, Hassfest and Marketplace validation. A deterministic release ZIP includes
 the contents of `custom_components/loadmanager/` and the MIT license.
 
 ## Known Limitations and Safety

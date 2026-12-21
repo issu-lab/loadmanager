@@ -46,6 +46,7 @@ try {
   const originalName = loads[0].name;
   loads[0].name = 'A & "B" <img src=x onerror=alert(1)> <script>';
   loads[0].measurement_stale = true;
+  loads[0].needs_estimate = true;
   set("zone","green",{...normalZone.attributes,repair_available:true,
     irregular_reports:true,late_reports_pct:20});
   card.hass=hass();
@@ -53,6 +54,9 @@ try {
   check(el(".load").innerText.includes("Lettura non aggiornata") &&
     el(".notice").innerText.includes("20% in ritardo") && el(".notice").innerText.includes("Ripristino dati"),"Recovery and meter warnings");
   loads[0].name = originalName;
+  check(el(".notice").innerText.includes("Aggiungi stima o sensore") &&
+    !el(".notice img") && !el(".notice script"),"Legacy power warning");
+  delete loads[0].needs_estimate;
   delete loads[0].measurement_stale;
   loads[0].suspended_seconds=3598;
   set("restoration_status","suspended",{entity_id:"switch.a"});

@@ -20,7 +20,7 @@
    - **entity** (`switch`, `climate`, or `input_boolean`); type is read from the entity;
    - **disconnection order** (1 = first; positions are normalized to 1..N);
    - **power sensor** (optional, real per-load wattage);
-   - **estimated power** (optional fallback in W when no per-load sensor; for
+   - **estimated power** (a positive estimate in W is required without a sensor. For
      `climate`, optional per-mode values `heat` / `cool` / `dry` / `fan_only` /
      `auto` / `heat_cool`, with `heat` fallback. Without a positive estimate or
      observation, automatic restoration is blocked);
@@ -95,7 +95,12 @@ warnings wait 120 seconds during initial acquisition and 30 seconds after
 a working sensor disappears. Stale values trigger immediate warnings during
 operation. Turning management off silences power warnings.
 
-Yellow tracks the moving average even during red periods. Each timer clears
+Entering either zone requires a strict greater-than comparison. Hysteresis
+applies on the way down. Yellow tracks the moving average even during red
+periods. In yellow, instantaneous consumption at or below the yellow threshold
+prevents dispatch and the candidate countdown reads zero. If the average
+remains yellow, elapsed time is retained and a rise can allow immediate
+dispatch. A pending disconnection has the stricter reset rule described below. Each timer clears
 when its own reading falls to the hysteresis boundary. Dispatch resets both.
 The countdown uses the earlier active deadline and respects the interval
 between commands. Without a candidate it reads zero. If the threshold expires
@@ -326,14 +331,11 @@ and cannot recover older entries already discarded by the previous version.
 
 ## Diagnostics
 
-`diagnostics.py` exposes: configured `power_sensor`, `contracted_power`, timers,
-factors, `hysteresis`, `loop_interval`, `delay_*`, `exponential_pause_base`,
-current `zone`, `mode`, `is_active`, `aggressive`, `pending_command`,
-last observed per-load power, `real_power`,
-`average_power`, `devices_switched_off`, managed `devices` (name, entity,
-type, priority, power sensor, estimated power, enabled), `restore` pause
-state, `saved_climate_modes`, event history. Secrets (e.g. notification target)
-are excluded. (Draft: `repairs` not yet implemented.)
+The diagnostic download includes numeric settings, current power, zone,
+meter cadence, anonymous per-load status and aggregate command and queue
+counts. Names, entity IDs, notification targets, event history and timestamps
+are omitted. Review the remaining values before attaching diagnostics to a
+public issue. Live entity attributes retain their full detail.
 
 ---
 
@@ -386,7 +388,7 @@ records and ambiguous blocks from previous versions require confirmation.
 
 Malformed settings pause the controller. **Configure** shows the fields
 that require correction. Saved settings are preserved until you submit the
-form. Usable legacy durations outside today's selector ranges still produce
+form. Damaged rows in a load list are corrected individually using the load editor. If the entire list structure is unreadable, the raw list editor remains available. Usable legacy durations outside today's selector ranges still produce
 warnings, including a zero inter-load delay. The five-minute blocked-load
 notification timer restarts after reload and is kept in memory only.
 
