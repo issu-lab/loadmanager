@@ -38,6 +38,11 @@ async def async_setup_entry(hass: HomeAssistant, entry, async_add_entities: AddE
 class ZoneSensor(LoadManagerEntity, SensorEntity):
     """Current zone: green / yellow / red / unavailable / startup / off."""
 
+    _unrecorded_attributes = frozenset({
+        "report_age_s", "report_interval_s", "red_timer", "yellow_timer",
+        "pending_command", "pending_commands",
+    })
+
     _attr_icon = "mdi:traffic-light"
     _attr_device_class = SensorDeviceClass.ENUM
     _attr_options = ["off", "startup", "green", "yellow", "red", "power_unavailable"]
@@ -57,7 +62,15 @@ class ZoneSensor(LoadManagerEntity, SensorEntity):
             "pending_commands": [dict(cmd) for cmd in self._controller.pending_commands.values()],
             "storage_error": self._controller.storage_error,
             "power_error": self._controller.power_error,
-            "invalid_hysteresis": self._controller.invalid_hysteresis,
+            "storage_locked": self._controller.storage_locked,
+            "settings_warnings": self._controller.settings_warnings,
+            "no_shedding_candidate": self._controller.no_candidate,
+            "report_age_s": self._controller.report_age,
+            "report_interval_s": self._controller.report_interval,
+            "max_power_age": self._controller.config.get("max_power_age", 60),
+            "power_status": self._controller.power_status,
+            "slow_reports": self._controller.slow_reports,
+            "power_reliable": not (self._controller.power_error or self._controller.slow_reports),
             "yellow_timer": sm.yellow_timer,
             "red_timer": sm.red_timer,
             "yellow_threshold": sm.yellow_threshold,
@@ -101,6 +114,8 @@ class AveragePowerSensor(_PowerSensor):
 class ManagedLoadsSensor(LoadManagerEntity, SensorEntity):
     """Enabled count plus all configured loads in shedding order."""
 
+    _unrecorded_attributes = frozenset({'loads'})
+
     _attr_icon = "mdi:format-list-numbered"
 
     def __init__(self, controller) -> None:
@@ -123,6 +138,8 @@ class ManagedLoadsSensor(LoadManagerEntity, SensorEntity):
 
 class AvailableMarginSensor(_PowerSensor):
     """Distance to yellow, independent of the contracted restoration budget."""
+
+    _unrecorded_attributes = frozenset({'instantaneous_margin'})
 
     def __init__(self, controller) -> None:
         super().__init__(controller, "available_margin", "Available margin")
@@ -170,6 +187,8 @@ class ShedDevicesSensor(LoadManagerEntity, SensorEntity):
 class LastEventSensor(LoadManagerEntity, SensorEntity):
     """Formatted recent events (latest twenty disconnection/restoration)."""
 
+    _unrecorded_attributes = frozenset({'events'})
+
     _attr_icon = "mdi:history"
 
     def __init__(self, controller) -> None:
@@ -210,13 +229,11 @@ class DisconnectionCountdownSensor(LoadManagerEntity, SensorEntity):
     @property
     def native_value(self) -> float | None:
         c = self._controller
-        if not c.is_active or c.blocked or c.pending_command and not c.shedding_candidate:
+        if not c.is_active or c.blocked or not c.shedding_candidate:
             return 0
         if c.zone not in (ZONE_RED, ZONE_YELLOW):
             return 0
-        sm = c.state_manager
-        threshold = (sm.timer_red_seconds - sm.red_timer if c.zone == ZONE_RED
-                     else sm.timer_yellow_seconds - sm.yellow_timer)
+        threshold, _ = c.next_threshold
         return max(math.ceil(c.interload_remaining), 0 if c.awaiting_shed else threshold)
 
     @property
@@ -236,6 +253,9 @@ def _restoration_progress(c) -> tuple[str, int, str | None]:
         return "idle", 0, None
     entity_id = c.restore_candidate
     if not entity_id:
+        for key in reversed(c.devices_switched_off):
+            if c.restore_block(key) != "suspended":
+                return "load_unavailable", 0, key
         key = min(c.devices_switched_off, key=c.suspended.get)
         return "suspended", max(0, math.ceil(c.suspended[key] - time.time())), key
     device = c._device_by_entity_id(entity_id)
@@ -285,6 +305,8 @@ class RestorationCountdownSensor(LoadManagerEntity, SensorEntity):
 
 class RestorationStatusSensor(LoadManagerEntity, SensorEntity):
     """Explain why a shed load is waiting instead of promising a restore time."""
+
+    _unrecorded_attributes = frozenset({'remaining_seconds'})
 
     _attr_device_class = SensorDeviceClass.ENUM
     _attr_options = ["off", "idle", "pending_command", "power_unavailable",

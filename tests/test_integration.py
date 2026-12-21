@@ -180,7 +180,7 @@ async def test_real_runtime_does_not_restore_using_zero_watts(hass: HomeAssistan
 
 
 async def test_enum_states_countdown_and_event_reason(hass):
-    from custom_components.loadmanager.core import Event
+    from custom_components.loadmanager.core import Event, Device
     from custom_components.loadmanager.sensor import ZoneSensor, LastEventSensor, DisconnectionCountdownSensor
     from homeassistant.helpers import entity_registry as er
     hass.states.async_set('sensor.house_power', '100', {'unit_of_measurement': 'W'})
@@ -196,6 +196,9 @@ async def test_enum_states_countdown_and_event_reason(hass):
     c.is_active = True
     c.zone = 'yellow'
     c.state_manager.yellow_timer = 35
+    assert timer.native_value == 0
+    hass.states.async_set("switch.heater", "on")
+    c.devices.append(Device(entity_id="switch.heater", name="Heater", entity_type="switch", priority=1))
     assert timer.native_value == 65
     c.pending_commands['switch.heater'] = {'entity_id': 'switch.heater', 'target': 'off'}
     assert timer.native_value == 0
@@ -428,7 +431,7 @@ async def test_slow_device_handler_does_not_block_next_shed(hass):
     hass.services.async_register("switch", "turn_off", slow)
     try:
         await c.async_tick()
-        c._zone_start -= 10
+        c._red_start -= 10
         await asyncio.wait_for(c.async_tick(), 2)
         await asyncio.wait_for(c.async_tick(), 2)
         assert len(c.pending_commands) == 2
@@ -479,3 +482,53 @@ async def test_previous_beta_upgrade_and_reload(hass, minutes, seconds):
         assert entry.runtime_data.restore_logic.delay_restore_seconds == seconds
         assert entry.runtime_data.config["suspension_minutes"] == 45
         assert await hass.config_entries.async_reload(entry.entry_id)
+
+
+async def test_recorder_exclusions_and_report_listener(hass):
+    hass.states.async_set("sensor.house_power", "100", {"unit_of_measurement": "W"})
+    entry = MockConfigEntry(domain=DOMAIN, data=dict(CONFIG))
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    c = entry.runtime_data
+    before = len(c._reports)
+    hass.states.async_set("sensor.house_power", "100", {"unit_of_measurement": "W"})
+    await hass.async_block_till_done()
+    assert len(c._reports) == before + 1
+    registry = er.async_get(hass)
+    for key, field in (("managed_loads", "loads"), ("zone", "report_age_s"),
+                       ("available_margin", "instantaneous_margin"), ("last_event", "events"),
+                       ("restoration_status", "remaining_seconds")):
+        entity_id = registry.async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_{key}")
+        state = hass.states.get(entity_id)
+        assert field in state.attributes
+        assert field in state.state_info["unrecorded_attributes"]
+    for key in ("disconnection_countdown", "restoration_countdown"):
+        entity_id = registry.async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_{key}")
+        assert hass.states.get(entity_id).state == "0"
+
+
+async def test_unreadable_file_survives_shutdown(hass, tmp_path, monkeypatch):
+    from custom_components.loadmanager.controller import LoadManagerController, VerifiedStore
+    path = tmp_path / "store"
+    path.write_text('{"data":')
+    monkeypatch.setattr(VerifiedStore, "path", property(lambda self: str(path)))
+    c = LoadManagerController(hass, "corruption", CONFIG)
+    await c.async_prepare()
+    assert c.storage_locked
+    await c.async_start()
+    await c.async_stop()
+    assert path.read_text() == '{"data":'
+
+
+async def test_bad_first_tick_cannot_leave_timer(hass, monkeypatch):
+    from custom_components.loadmanager import controller
+    c = controller.LoadManagerController(hass, "failure", CONFIG)
+
+    async def fail():
+        raise RuntimeError("first tick")
+
+    monkeypatch.setattr(c, "async_tick", fail)
+    with pytest.raises(RuntimeError, match="first tick"):
+        await c.async_start()
+    assert c._unsub_time is None

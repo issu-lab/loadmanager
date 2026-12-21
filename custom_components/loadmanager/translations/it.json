@@ -16,7 +16,8 @@
         "data": {
           "name": "Nome",
           "power_sensor": "Sensore di potenza totale",
-          "contracted_power": "Potenza contrattuale (W)"
+          "contracted_power": "Potenza contrattuale (W)",
+          "hysteresis": "Isteresi (W)"
         }
       },
       "device": {
@@ -35,7 +36,8 @@
           "power_auto": "Potenza stimata — automatica (W, solo climate)",
           "power_heat_cool": "Potenza stimata — caldo/freddo (W, solo climate)",
           "remove": "Elimina questo carico"
-        }
+        },
+        "description": "Scegli solo carichi interrompibili in sicurezza. Al ritorno della corrente potrebbero restare spenti o ripartire inaspettatamente."
       },
       "add_another": {
         "title": "Altro carico?",
@@ -50,7 +52,8 @@
       "duplicate_device": "Questa entità è già configurata.",
       "empty_name": "Inserisci un nome del carico.",
       "invalid_order": "L’ordine deve essere un numero intero.",
-      "invalid_hysteresis": "Riduci l’isteresi nelle impostazioni avanzate al 10% della potenza contrattuale o meno."
+      "invalid_hysteresis": "Riduci l’isteresi entro il 10% della potenza contrattuale.",
+      "timer_order": "Il timer rosso non può superare quello giallo."
     },
     "abort": {
       "already_configured": "È supportata una sola istanza.",
@@ -92,7 +95,7 @@
       },
       "devices": {
         "title": "Carichi gestiti",
-        "description": "1 viene distaccato per primo. Il ripristino segue l’ordine inverso dei distacchi effettivi, con potenza sufficiente. Gestito abilita la gestione automatica, senza comandare l’apparecchio. Le modifiche restano in bozza fino a Salva. Cambia una posizione alla volta; più spostamenti vengono applicati nell’ordine delle righe visualizzate.",
+        "description": "1 viene distaccato per primo. Il ripristino segue l’ordine inverso dei distacchi effettivi, con potenza sufficiente. Gestito abilita la gestione automatica, senza comandare l’apparecchio. Le modifiche restano in bozza fino a Salva. Cambia una posizione alla volta; più spostamenti vengono applicati nell’ordine delle righe visualizzate. Scegli solo carichi interrompibili in sicurezza. Al ritorno della corrente potrebbero restare spenti o ripartire inaspettatamente.",
         "submit": "Applica",
         "data": {
           "action": "Operazione",
@@ -917,7 +920,8 @@
           "power_auto": "Potenza stimata — automatica (W, solo climate)",
           "power_heat_cool": "Potenza stimata — caldo/freddo (W, solo climate)",
           "remove": "Elimina questo carico"
-        }
+        },
+        "description": "Scegli solo carichi interrompibili in sicurezza. Al ritorno della corrente potrebbero restare spenti o ripartire inaspettatamente."
       },
       "recovery": {
         "title": "Risolvi comando in attesa",
@@ -939,9 +943,10 @@
       "last_device": "Deve rimanere almeno un carico configurato.",
       "empty_name": "Inserisci un nome del carico.",
       "invalid_order": "L’ordine deve essere un numero intero.",
-      "invalid_hysteresis": "Riduci l’isteresi nelle impostazioni avanzate al 10% della potenza contrattuale o meno.",
+      "invalid_hysteresis": "Riduci l’isteresi entro il 10% della potenza contrattuale.",
       "whole_duration": "Inserisci un numero intero per la durata.",
-      "storage_failed": "Salvataggio fallito. Verifica lo stato prima di riattivare la gestione."
+      "storage_failed": "Salvataggio fallito. Verifica lo stato prima di riattivare la gestione.",
+      "timer_order": "Il timer rosso non può superare quello giallo."
     },
     "abort": {
       "loads_busy": "Prima di modificare i carichi, attendi il ripristino di quelli distaccati e la conferma dei comandi pendenti.",

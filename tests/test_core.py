@@ -72,18 +72,18 @@ class TestStateManager(unittest.TestCase):
 
     def test_timers_clamped_and_reset(self):
         sm = core.StateManager(contracted_power=3000, timer_yellow_seconds=10, timer_red_seconds=10, loop_interval=5)
-        self.assertTrue(sm.update_timer(core.ZONE_YELLOW, 15))
+        sm.update_timers(0, 15)
         self.assertEqual(sm.yellow_timer, 10)
         sm.reset_yellow_timer()
         self.assertEqual(sm.yellow_timer, 0)
-        self.assertTrue(sm.update_timer(core.ZONE_RED, 15))
+        sm.update_timers(15, 0)
         self.assertEqual(sm.red_timer, 10)
         sm.reset_red_timer()
         self.assertEqual(sm.red_timer, 0)
 
     def test_unavailable_reset(self):
         sm = core.StateManager(contracted_power=3000)
-        sm.update_timer(core.ZONE_RED, 5)
+        sm.update_timers(5, 0)
         sm.current_zone = core.ZONE_RED
         sm.reset_for_unavailable()
         self.assertEqual((sm.yellow_timer, sm.red_timer, sm.current_zone), (0, 0, core.ZONE_GREEN))

@@ -158,6 +158,7 @@ class StateManager:
         self.base_red_factor = red_factor
         self.base_timer_yellow_seconds = timer_yellow_seconds
         self.base_timer_red_seconds = timer_red_seconds
+        self.yellow_active = False
         self.yellow_timer = 0
         self.red_timer = 0
         self.current_zone = ZONE_GREEN
@@ -193,30 +194,17 @@ class StateManager:
 
     def determine_zone(self, normalized_power: float, average_power: float) -> str:
         """Determine zone. Red on instantaneous; yellow/green on moving average."""
-        # Red on instantaneous normalized power
-        if normalized_power > self.red_threshold:
-            self.current_zone = ZONE_RED
-            return ZONE_RED
-        # Re-entry from red with hysteresis
-        if self.current_zone == ZONE_RED and normalized_power > (self.red_threshold - self.hysteresis):
-            return ZONE_RED
-        # Yellow on average
-        if average_power > self.yellow_threshold:
-            self.current_zone = ZONE_YELLOW
-            return ZONE_YELLOW
-        # Re-entry from yellow with hysteresis
-        if self.current_zone == ZONE_YELLOW and average_power > (self.yellow_threshold - self.hysteresis):
-            return ZONE_YELLOW
-        # Green
-        self.current_zone = ZONE_GREEN
-        return ZONE_GREEN
+        red = normalized_power > self.red_threshold - (
+            self.hysteresis if self.current_zone == ZONE_RED else 0)
+        self.yellow_active = average_power > self.yellow_threshold - (
+            self.hysteresis if self.yellow_active else 0)
+        self.current_zone = ZONE_RED if red else ZONE_YELLOW if self.yellow_active else ZONE_GREEN
+        return self.current_zone
 
-    def update_timer(self, zone: str, elapsed: int) -> bool:
-        """Return whether the present overload has lasted long enough."""
-        self.red_timer = min(elapsed, self.timer_red_seconds) if zone == ZONE_RED else 0
-        self.yellow_timer = min(elapsed, self.timer_yellow_seconds) if zone == ZONE_YELLOW else 0
-        return (zone == ZONE_RED and self.red_timer >= self.timer_red_seconds or
-                zone == ZONE_YELLOW and self.yellow_timer >= self.timer_yellow_seconds)
+    def update_timers(self, red_elapsed: int, yellow_elapsed: int) -> None:
+        """Track the instantaneous and average thresholds independently."""
+        self.red_timer = min(red_elapsed, self.timer_red_seconds)
+        self.yellow_timer = min(yellow_elapsed, self.timer_yellow_seconds)
 
     def reset_yellow_timer(self) -> None:
         self.yellow_timer = 0
@@ -226,6 +214,7 @@ class StateManager:
 
     def reset_for_unavailable(self) -> None:
         """Clear timers and return to green."""
+        self.yellow_active = False
         self.reset_red_timer()
         self.reset_yellow_timer()
         self.current_zone = ZONE_GREEN
@@ -273,7 +262,7 @@ class RestoreLogic:
         self.contracted_power = contracted_power
         self.delay_restore_seconds = delay_restore_seconds
         self.exponential_pause_base = exponential_pause_base
-        # entity_id -> {"count": int, "timestamp": float}
+        # entity_id -> {"timestamp": float}
         self.rejection_history: dict[str, dict[str, Any]] = {}
         # entity_id -> timestamp when all conditions first became satisfied
         self.ready_since: dict[str, float] = {}
@@ -301,9 +290,7 @@ class RestoreLogic:
     def report_switch_off(self, device: Device, now: float) -> None:
         entity_id = device.entity_id
         self.ready_since.pop(entity_id, None)
-        entry = self.rejection_history.setdefault(entity_id, {"count": 0, "timestamp": now})
-        entry["count"] = int(entry["count"]) + 1
-        entry["timestamp"] = now
+        self.rejection_history[entity_id] = {"timestamp": now}
 
     def clear_device_history(self, entity_id: str) -> None:
         self.rejection_history.pop(entity_id, None)

@@ -10,7 +10,11 @@ from pathlib import Path
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.components import persistent_notification
+from homeassistant.helpers.event import async_track_state_change_event, async_track_state_report_event
+
+from .validation import hysteresis
 from homeassistant.helpers import config_validation as cv
 from homeassistant.loader import async_get_integration
 from homeassistant.setup import async_when_setup
@@ -47,9 +51,22 @@ async def async_setup_entry(hass: HomeAssistant, entry: LoadManagerConfigEntry) 
     controller = LoadManagerController(hass, entry.entry_id, config)
     entry.runtime_data = controller
 
-    await controller.async_start()
-    entry.async_on_unload(hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, controller.async_shutdown))
-    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    await controller.async_prepare()
+
+    @callback
+    def report(event):
+        controller.record_report(hass.states.get(controller.power_sensor))
+
+    try:
+        await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+        for track in (async_track_state_change_event, async_track_state_report_event):
+            entry.async_on_unload(track(hass, [controller.power_sensor], report))
+        await controller.async_start()
+        entry.async_on_unload(hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, controller.async_shutdown))
+    except BaseException:
+        await controller.async_stop()
+        await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+        raise
     entry.async_on_unload(entry.add_update_listener(_async_reload_entry))
     return True
 
@@ -71,7 +88,7 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Keep per-layer overrides and migrate minutes exactly once."""
     if entry.version > 3:
         return False
-    if entry.version == 3 and entry.minor_version >= 2:
+    if entry.version == 3 and entry.minor_version >= 3:
         return True
 
     from .config_flow import ordered_loads
@@ -85,5 +102,14 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             seconds = Decimal(str(values.pop("delay_restore_minutes"))) * 60
             # A legacy fractional second must never shorten a configured delay.
             values.setdefault("delay_restore_seconds", int(seconds.to_integral_value(rounding=ROUND_CEILING)))
-    hass.config_entries.async_update_entry(entry, data=data, options=options, version=3, minor_version=2)
+    config = {**data, **options}
+    corrected = hysteresis(config)
+    if "hysteresis" in config and corrected != config["hysteresis"]:
+        layer = options if "hysteresis" in options else data
+        layer["hysteresis"] = corrected
+        message = (f"Isteresi corretta a {corrected:g} W per rispettare il limite del 10%."
+                   if hass.config.language == "it" else
+                   f"Hysteresis reset to {corrected:g} W to respect the 10% limit.")
+        persistent_notification.async_create(hass, message, "loadManager", f"loadmanager_{entry.entry_id}_hysteresis")
+    hass.config_entries.async_update_entry(entry, data=data, options=options, version=3, minor_version=3)
     return True

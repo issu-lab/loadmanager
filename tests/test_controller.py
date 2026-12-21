@@ -124,6 +124,7 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
         c = self.controller
         self.states["sensor.heater"].state = "1.5"
         self.states["sensor.heater"].attributes["unit_of_measurement"] = "kW"
+        await c.async_tick()
         self.assertEqual(c._device_power(c.devices[0]), 1500)
         self.states["switch.heater"].state = "off"
         self.states["sensor.heater"].state = "0"
@@ -267,7 +268,7 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
             await release.wait()
         self.effect = slow
         await self.controller.async_tick()
-        self.controller._zone_start -= 5
+        self.controller._red_start -= 5
         first = asyncio.create_task(self.controller.async_tick())
         await entered.wait()
         await self.controller.async_tick()
@@ -499,6 +500,9 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
         await other._async_load_storage()
         self.assertEqual(other.managed_loads[0]["suspended_seconds"], 2400)
         self.assertIsNone(other.restore_candidate)
+        other.devices.append(adapter.Device(entity_id="switch.first", name="First", entity_type="switch",
+                                            priority=2, estimated_power=500))
+        self.states["switch.first"] = SimpleNamespace(state="off")
         other.devices_switched_off.insert(0, "switch.first")
         self.assertEqual(other.restore_candidate, "switch.first")
         other.suspended[d.entity_id] -= 2401
@@ -592,6 +596,152 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
             await self.controller.async_tick()
             self.assertFalse(self.calls)
             self.assertEqual(self.controller.state_manager.red_timer, 0)
+
+
+    async def test_yellow_survives_red_excursions(self):
+        for aggressive, high, low, deadline in ((False, 4100, 3700, 100), (True, 3500, 3300, 35)):
+            c = self.make()
+            c.is_active = True
+            self.calls.clear()
+            await c.async_set_aggressive(aggressive)
+            with patch.object(adapter, "monotonic", side_effect=lambda: now):
+                for now in range(0, deadline + 1, 5):
+                    self.power(low if now % 10 else high)
+                    await c.async_tick()
+                    self.assertEqual(len(self.calls), int(now == deadline))
+            self.assertEqual(c.pending_command["reason"], "yellow_threshold")
+
+    async def test_no_candidate_alert_only_after_deadline(self):
+        c = self.controller
+        self.states["switch.heater"].state = "off"
+        self.power(4400)
+        with patch.object(adapter, "monotonic", side_effect=lambda: now):
+            for now in (0, 5, 10):
+                await c.async_tick()
+                self.assertTrue(c.no_candidate)
+                self.assertEqual("exhausted" in c._alerts, now == 10)
+            self.states["switch.heater"].state = "on"
+            await c.async_tick()
+            self.assertNotIn("exhausted", c._alerts)
+            self.assertEqual(len(self.calls), 1)
+
+    async def test_pending_requires_current_overload(self):
+        c = self.controller
+        c.devices.append(adapter.Device("Second", "switch.second", "switch", priority=2))
+        self.states["switch.second"] = SimpleNamespace(state="on")
+        with patch.object(adapter, "monotonic", side_effect=lambda: now):
+            for now, power in enumerate((4600, 4600, 4600, 3200, 3600)):
+                now *= 5
+                self.power(power)
+                await c.async_tick()
+                if now == 15:
+                    self.assertEqual(c.zone, "yellow")
+                    self.assertEqual(len(self.calls), 1)
+            self.assertEqual(len(self.calls), 2)
+
+    async def test_skip_and_resume_lifo_but_never_bypass_budget(self):
+        c = self.prepare_restore()
+        c.devices.append(adapter.Device("Other", "switch.other", "switch", estimated_power=2950))
+        c.devices_switched_off.append("switch.other")
+        self.states["switch.other"] = SimpleNamespace(state="unavailable")
+        self.assertEqual(c.restore_candidate, "switch.heater")
+        c._check_queue(0)
+        c._check_queue(300)
+        self.assertIn("queue_switch.other", c._alerts)
+        self.states["switch.other"].state = "off"
+        c._check_queue(301)
+        self.assertNotIn("queue_switch.other", c._alerts)
+        await c._restore_step(100)
+        self.assertEqual(c.restore_candidate, "switch.other")
+        self.assertFalse(c.restore_logic.ready_since)
+        self.assertFalse(self.calls)
+
+    async def test_power_alert_grace_and_repeated_values(self):
+        with patch.object(adapter, "monotonic", side_effect=lambda: now):
+            now = 0
+            c = self.make()
+            c.is_active = True
+            self.power("unknown")
+            for now in (0, 119, 120):
+                await c.async_tick()
+                self.assertTrue(c.power_error)
+                self.assertEqual("power" in c._alerts, now >= 120)
+            self.power(100)
+            await c.async_tick()
+            self.assertNotIn("power", c._alerts)
+            for i in range(25):
+                c.record_report(SimpleNamespace(last_reported=datetime.fromtimestamp(2e9 + 20*i)))
+            await c.async_tick()
+            self.assertEqual(len(c._reports), 20)
+            self.assertEqual(c.report_interval, 20)
+            self.assertIn("slow", c._alerts)
+            self.power("unavailable")
+            for now in (125, 154, 155):
+                await c.async_tick()
+                self.assertEqual("power" in c._alerts, now == 155)
+            await c.async_set_active(False)
+            self.assertFalse({"slow", "power"} & c._alerts)
+
+    async def test_peak_runs_only_while_on(self):
+        sample = adapter.RunningPeak()
+        for now, value in enumerate((300, 4500, 300, 1700, 1700, 100)):
+            sample.update(now, True, now, value, 5)
+            if now == 2:
+                self.assertEqual(sample.peak, 300)
+        sample.update(6, False, 6, None, 5)
+        sample.update(9000, True, 9000, 100, 5)
+        self.assertEqual(sample.peak, 1700)
+        for now in range(9005, 10801, 5):
+            sample.update(now, True, now, 100, 5)
+        self.assertEqual(sample.peak, 100)
+
+    async def test_peak_frozen_through_restart_and_manual_on(self):
+        c = self.controller
+        self.effect = self.confirm
+        for value in (2100, 2050, 100):
+            self.states["sensor.heater"].state = str(value)
+            await c.async_tick()
+        key = "switch.heater"
+        end = adapter.time.time() + 1800
+        c.suspended[key] = end
+        await c._switch_off_step()
+        other = self.make()
+        other._store = c._store
+        await other._async_load_storage()
+        self.assertEqual(other.managed_loads[0]["power_w"], 2050)
+        self.states[key].state = "on"
+        await other.async_tick()
+        self.assertFalse(other.frozen_power)
+        self.assertEqual(other.suspended[key], end)
+        await other._issue_command(other.devices[0], "off", 1000)
+        self.assertEqual(other.suspended[key], end)
+
+    async def test_damaged_intent_is_never_overwritten(self):
+        for damaged in ([], {"pending_commands": [None]}, {"is_active": "false"},
+                        {"devices_switched_off": "wrong"}):
+            c = self.make()
+            c._store.data = damaged
+            await c._async_load_storage()
+            await c.async_set_active(True)
+            await c.async_tick()
+            await c.async_stop()
+            self.assertTrue(c.storage_locked)
+            self.assertFalse(c.is_active)
+            self.assertIs(c._store.data, damaged)
+
+    async def test_partial_recovery_and_orphan_cleanup(self):
+        c = self.make()
+        c._store.data = {"is_active": True, "devices_switched_off": ["switch.heater"],
+            "observed_power": {"switch.removed": 50, "switch.heater": "invalid"},
+            "suspended": {"switch.heater": "bad"}, "restore": [],
+            "events": [None, {"timestamp": 10, "device": "Example", "type": "DISTACCO",
+                              "priority": 1, "power": 50}]}
+        await c._async_load_storage()
+        self.assertFalse(c.storage_locked)
+        self.assertFalse(c.observed_power)
+        self.assertEqual(len(c.event_log.events), 1)
+        self.assertEqual(c.restore_block("switch.heater"), "invalid_data")
+        self.assertIsNone(c.restore_candidate)
 
 
 if __name__ == "__main__":

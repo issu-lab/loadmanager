@@ -319,7 +319,52 @@ async def test_upgrade_removes_disabled_flag_and_preserves_duration(hass):
                         options={"cycle_protection": False, "suspension_minutes": 45})
     e.add_to_hass(hass)
     assert await hass.config_entries.async_setup(e.entry_id)
-    assert e.minor_version == 2
+    assert e.minor_version == 3
     assert "cycle_protection" not in e.data
     assert e.options == {"suspension_minutes": 45}
     assert "cycle_protection" not in e.runtime_data.config
+
+
+@pytest.mark.parametrize(("power", "expected"), [(3000, 50), (300, 30)])
+async def test_migration_corrects_only_hysteresis(hass, power, expected):
+    states(hass)
+    e = MockConfigEntry(domain=DOMAIN, version=3, minor_version=2,
+        data={**CONFIG, "contracted_power": power},
+        options={"hysteresis": 4200, "timer_red_seconds": 90})
+    e.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(e.entry_id)
+    assert e.options == {"hysteresis": expected, "timer_red_seconds": 90}
+    assert e.runtime_data.state_manager.hysteresis == expected
+    assert e.runtime_data.settings_warnings == ["timer_red_seconds (1–60)"]
+
+
+async def test_timer_limits_and_order(hass):
+    from custom_components.loadmanager.config_flow import _advanced_schema, _global_errors
+    from custom_components.loadmanager.validation import LIMITS
+    import voluptuous as vol
+    schema = _advanced_schema(CONFIG)
+    for key, (low, high) in LIMITS.items():
+        for value in (low-1, high+1):
+            with pytest.raises(vol.Invalid):
+                schema({key: value})
+        for value in (low, high):
+            assert schema({key: value})[key] == value
+    assert _global_errors(hass, {**CONFIG, "timer_red_seconds": 30,
+        "timer_yellow_seconds": 20}) == {"base": "timer_order"}
+
+
+async def test_contract_reduction_offers_hysteresis_in_same_form(hass):
+    states(hass)
+    e = entry(hass, {"hysteresis": 200})
+    flow = hass.config_entries.flow
+    values = {"name": "Loads", "power_sensor": "sensor.total", "contracted_power": 300}
+    with patch.object(hass.config_entries, "async_schedule_reload"):
+        result = await flow.async_init(DOMAIN,
+            context={"source": config_entries.SOURCE_RECONFIGURE, "entry_id": e.entry_id})
+        fid = result["flow_id"]
+        result = await flow.async_configure(fid, values)
+        assert result["errors"] == {"base": "invalid_hysteresis"}
+        assert "hysteresis" in result["data_schema"].schema
+        result = await flow.async_configure(fid, {**values, "hysteresis": 30})
+        assert result["reason"] == "reconfigure_successful"
+        assert e.options["hysteresis"] == 30

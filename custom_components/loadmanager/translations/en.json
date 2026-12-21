@@ -16,7 +16,8 @@
         "data": {
           "name": "Name",
           "power_sensor": "Total power sensor (W)",
-          "contracted_power": "Contracted power (W)"
+          "contracted_power": "Contracted power (W)",
+          "hysteresis": "Hysteresis (W)"
         }
       },
       "device": {
@@ -35,7 +36,8 @@
           "power_auto": "Estimated power — auto (W, climate only)",
           "power_heat_cool": "Estimated power — heat_cool (W, climate only)",
           "remove": "Remove this load"
-        }
+        },
+        "description": "Only select loads safe to interrupt. They may stay off or restart unexpectedly when power returns."
       },
       "add_another": {
         "title": "Another load?",
@@ -50,7 +52,8 @@
       "duplicate_device": "This entity is already configured.",
       "empty_name": "Enter a load name.",
       "invalid_order": "Disconnection order must be a whole number.",
-      "invalid_hysteresis": "Reduce hysteresis in advanced settings to at most 10% of contracted power."
+      "invalid_hysteresis": "Reduce hysteresis to at most 10% of contracted power.",
+      "timer_order": "Red delay cannot exceed yellow delay."
     },
     "abort": {
       "already_configured": "Only one instance is supported.",
@@ -92,7 +95,7 @@
       },
       "devices": {
         "title": "Managed loads",
-        "description": "1 is disconnected first. Restoration follows reverse actual disconnection order when power permits. Managed only enables automatic management; it does not switch the appliance. Changes are drafts until Save. Change one position at a time; multiple moves are applied in displayed row order.",
+        "description": "1 is disconnected first. Restoration follows reverse actual disconnection order when power permits. Managed only enables automatic management; it does not switch the appliance. Changes are drafts until Save. Change one position at a time; multiple moves are applied in displayed row order. Only select loads safe to interrupt. They may stay off or restart unexpectedly when power returns.",
         "submit": "Apply",
         "data": {
           "action": "Next action",
@@ -917,7 +920,8 @@
           "power_auto": "Estimated power — auto (W, climate only)",
           "power_heat_cool": "Estimated power — heat_cool (W, climate only)",
           "remove": "Remove this load"
-        }
+        },
+        "description": "Only select loads safe to interrupt. They may stay off or restart unexpectedly when power returns."
       },
       "recovery": {
         "title": "Resolve pending command",
@@ -939,9 +943,10 @@
       "last_device": "At least one load must remain configured.",
       "empty_name": "Enter a load name.",
       "invalid_order": "Disconnection order must be a whole number.",
-      "invalid_hysteresis": "Reduce hysteresis in advanced settings to at most 10% of contracted power.",
+      "invalid_hysteresis": "Reduce hysteresis to at most 10% of contracted power.",
       "whole_duration": "Enter a whole number for the duration.",
-      "storage_failed": "Save failed. Check state before resuming management."
+      "storage_failed": "Save failed. Check state before resuming management.",
+      "timer_order": "Red delay cannot exceed yellow delay."
     },
     "abort": {
       "loads_busy": "Wait until all shed loads are restored and any pending command is confirmed before editing loads.",

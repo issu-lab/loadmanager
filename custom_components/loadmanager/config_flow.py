@@ -19,6 +19,7 @@ from homeassistant.const import CONF_NAME
 from homeassistant.data_entry_flow import section
 from homeassistant.helpers import selector
 
+from .validation import LIMITS
 from .const import (
     CONF_CONTRACTED_POWER,
     CONF_DELAY_BETWEEN_SWITCHOFF,
@@ -72,26 +73,31 @@ def _number(min_value, step, unit=None, max_value=None):
 
 # --- advanced options menu (everything else, after setup) -------------------
 
+def _duration(key):
+    low, high = LIMITS[key]
+    return _number(low, 1, "min" if key == "suspension_minutes" else "s", high)
+
+
 def _advanced_schema(current):
     power = current[CONF_CONTRACTED_POWER]
     minutes = current.get("suspension_minutes", DEFAULT_SUSPENSION_MINUTES)
     return vol.Schema({
         vol.Optional(CONF_POWER_SENSOR): _power_entity_selector(),
         vol.Optional(CONF_CONTRACTED_POWER, default=DEFAULTS[CONF_CONTRACTED_POWER]): _number(50, 50, "W"),
-        vol.Optional(CONF_TIMER_RED_SECONDS, default=DEFAULTS[CONF_TIMER_RED_SECONDS]): _number(1, 1, "s"),
-        vol.Optional(CONF_TIMER_YELLOW_SECONDS, default=DEFAULTS[CONF_TIMER_YELLOW_SECONDS]): _number(1, 1, "s"),
-        vol.Optional(CONF_DELAY_BETWEEN_SWITCHOFF, default=DEFAULTS[CONF_DELAY_BETWEEN_SWITCHOFF]): _number(0, 1, "s"),
-        vol.Optional(CONF_DELAY_RESTORE_SECONDS, default=DEFAULTS[CONF_DELAY_RESTORE_SECONDS]): _number(0, 1, "s"),
-        vol.Optional(CONF_EXPONENTIAL_PAUSE_BASE, default=DEFAULTS[CONF_EXPONENTIAL_PAUSE_BASE]): _number(0, 1, "s"),
-        vol.Optional(CONF_LOOP_INTERVAL_SECONDS, default=DEFAULTS[CONF_LOOP_INTERVAL_SECONDS]): _number(1, 1, "s"),
+        vol.Optional(CONF_TIMER_RED_SECONDS, default=DEFAULTS[CONF_TIMER_RED_SECONDS]): _duration(CONF_TIMER_RED_SECONDS),
+        vol.Optional(CONF_TIMER_YELLOW_SECONDS, default=DEFAULTS[CONF_TIMER_YELLOW_SECONDS]): _duration(CONF_TIMER_YELLOW_SECONDS),
+        vol.Optional(CONF_DELAY_BETWEEN_SWITCHOFF, default=DEFAULTS[CONF_DELAY_BETWEEN_SWITCHOFF]): _duration(CONF_DELAY_BETWEEN_SWITCHOFF),
+        vol.Optional(CONF_DELAY_RESTORE_SECONDS, default=DEFAULTS[CONF_DELAY_RESTORE_SECONDS]): _duration(CONF_DELAY_RESTORE_SECONDS),
+        vol.Optional(CONF_EXPONENTIAL_PAUSE_BASE, default=DEFAULTS[CONF_EXPONENTIAL_PAUSE_BASE]): _duration(CONF_EXPONENTIAL_PAUSE_BASE),
+        vol.Optional(CONF_LOOP_INTERVAL_SECONDS, default=DEFAULTS[CONF_LOOP_INTERVAL_SECONDS]): _duration(CONF_LOOP_INTERVAL_SECONDS),
         vol.Optional(CONF_NOTIFICATION_SERVICE): selector.EntitySelector(
             selector.EntitySelectorConfig(domain="notify")
         ),
         vol.Optional(CONF_YELLOW_FACTOR, default=DEFAULTS[CONF_YELLOW_FACTOR]): _number(1, 0.01, None, 2),
         vol.Optional(CONF_RED_FACTOR, default=DEFAULTS[CONF_RED_FACTOR]): _number(1, 0.01, None, 3),
         vol.Optional(CONF_HYSTERESIS, default=min(50, power / 10)): _number(0, 1, "W", power / 10),
-        vol.Optional("max_power_age", default=60): _number(15, 1, "s", 3600),
-        vol.Required("suspension_minutes", default=minutes): _number(1, 1, "min"),
+        vol.Optional("max_power_age", default=60): _duration("max_power_age"),
+        vol.Required("suspension_minutes", default=minutes): _duration("suspension_minutes"),
     })
 
 # Managed loads are collected initially and editable from the options menu.
@@ -133,6 +139,8 @@ def _timer_errors(data):
 def _global_errors(hass, data):
     if float(data.get(CONF_CONTRACTED_POWER, 0)) <= 0:
         return {"base": "invalid_settings"}
+    if data.get(CONF_TIMER_RED_SECONDS, 10) > data.get(CONF_TIMER_YELLOW_SECONDS, 100):
+        return {"base": "timer_order"}
     if data.get(CONF_RED_FACTOR, 1.33) <= data.get(CONF_YELLOW_FACTOR, 1.10):
         return {"base": "invalid_settings"}
     if data.get(CONF_HYSTERESIS, 0) > data[CONF_CONTRACTED_POWER] / 10:
@@ -194,7 +202,7 @@ class loadManagerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """Handle a config flow. Single instance."""
 
     VERSION = 3
-    MINOR_VERSION = 2
+    MINOR_VERSION = 3
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None):
         # block a second instance
@@ -242,9 +250,15 @@ class loadManagerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         if user_input is not None and not errors:
             return self.async_update_reload_and_abort(entry, data={**entry.data, **user_input},
                 options={**entry.options, **user_input}, title=user_input[CONF_NAME])
+        values = {**entry.data, **entry.options, **(user_input or {})}
+        schema = MINIMAL_SCHEMA
+        if errors.get("base") == "invalid_hysteresis":
+            limit = values[CONF_CONTRACTED_POWER] / 10
+            values[CONF_HYSTERESIS] = min(50, limit)
+            schema = schema.extend({vol.Required(CONF_HYSTERESIS): _number(0, 1, "W", limit)})
         return self.async_show_form(
             step_id="reconfigure",
-            data_schema=self.add_suggested_values_to_schema(MINIMAL_SCHEMA, {**entry.data, **entry.options}),
+            data_schema=self.add_suggested_values_to_schema(schema, values),
             errors=errors,
         )
 
