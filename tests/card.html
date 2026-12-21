@@ -48,7 +48,7 @@ try {
   set("zone","green",{...normalZone.attributes,storage_error:true,
     pending_commands:[{entity_id:"switch.b",warned:true},{entity_id:"switch.c"}]});
   card.hass=hass();
-  check(el(".load").innerText.includes("Ripristino sospeso · 59 min 58 s"),"Visible suspension");
+  check(el(".load").innerText.includes("Ripristino automatico sospeso · 59 min 58 s"),"Visible suspension");
   check(el("ha-card").innerText.includes("Kitchen · Nessuna conferma dopo 30 s") &&
     el("ha-card").innerText.includes("Oven · In attesa") &&
     el("ha-card").innerText.includes("Salvataggio fallito"),"Pending and storage warnings");
@@ -176,6 +176,16 @@ try {
   check(config.compact==="power" && height.value==="90","Summary editor");
   height.value="120";height.dispatchEvent(new Event("change",{bubbles:true}));
   check(config.height===120 && editor.shadowRoot.querySelector("[name=hold_action]"),"Summary editor options");
+  set("zone","red",{yellow_threshold:3300,red_threshold:3990,no_shedding_candidate:true});
+  set("real_power","4100");set("available_margin","1300");set("automation","on");
+  card.setConfig({});card.hass=hass();
+  check(el(".metrics .negative").innerText==="Sovraccarico" &&
+    el("ha-card").innerText.includes("Nessun carico disponibile"),"Red zone and no load");
+  card.setConfig({compact:"power"});
+  check(el(".metrics .negative").innerText==="Sovraccarico","Red summary");
+  set("zone","green",{yellow_threshold:3300,red_threshold:3990});
+  card.setConfig({});card.hass=hass();
+  set("zone","power_unavailable");set("real_power","unknown");card.hass={...hass(),language:"en"};
   document.body.dataset.result="pass";
 } catch(error) {
   document.body.dataset.result=error.stack;

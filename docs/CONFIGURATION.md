@@ -53,14 +53,14 @@ Initial-only essentials are `name`, `power_sensor`, `contracted_power`.
 | `yellow_factor` | `1.10` | yellow threshold = `contracted_power × yellow_factor` |
 | `red_factor` | `1.33` | red threshold = `contracted_power × red_factor` |
 | `hysteresis` | `50` W | maximum 10% of contracted power, default reduced for small contracts |
-| `timer_yellow_seconds` | `100` s | yellow persistence before shedding |
-| `timer_red_seconds` | `10` s | red persistence before shedding |
-| `delay_between_switchoff` | `5` s | minimum time between two disconnections |
-| `delay_restore_seconds` | `60` s | final restore delay once conditions hold |
-| `exponential_pause_base` | `5` s | fixed initial pause, legacy key retained |
-| `loop_interval_seconds` | `5` s | evaluation interval |
+| `timer_yellow_seconds` | `100` s | 1–600 s, yellow persistence before shedding |
+| `timer_red_seconds` | `10` s | 1–60 s, red persistence before shedding |
+| `delay_between_switchoff` | `5` s | 1–60 s, minimum time between two disconnections |
+| `delay_restore_seconds` | `60` s | 0–3600 s, final restore delay once conditions hold |
+| `exponential_pause_base` | `5` s | 0–300 s, fixed initial pause, legacy key retained |
+| `loop_interval_seconds` | `5` s | 1–30 s, evaluation interval |
 | `max_power_age` | `60` s | maximum age of total power reports, 15–3600 s |
-| `suspension_minutes` | `60` min | always active, minimum 1 minute |
+| `suspension_minutes` | `60` min | always active, 1–1440 minutes |
 | `notification_service` | none | optional `notify` target |
 | `startup_limit` | `4` cycles | stabilisation before acting (~20 s) |
 
@@ -74,14 +74,37 @@ Gaps longer than two evaluation intervals reset timing and stabilization.
 The moving average covers four samples. The maximum report age uses Home
 Assistant's `last_reported`, including reports that repeat the same value.
 Choose an age longer than the sensor's usual reporting interval. Old hysteresis
-settings above the limit produce a warning and remain unchanged until edited.
+settings outside the allowed range reset to the smaller of 50 W and 10%
+of contracted power on upgrade, with a notification. When reducing contracted
+power, correct incompatible hysteresis directly on the reconfiguration form.
+New settings require a red delay no longer than the yellow delay. Legacy
+timings outside the ranges remain unchanged and trigger a warning. A polling
+interval longer than the red timer or maximum age also raises a warning.
+
+The zone sensor reports `report_age_s`, `report_interval_s`, `max_power_age`,
+`power_status`, `power_reliable`, `slow_reports` and `settings_warnings`.
+Up to 20 distinct report timestamps are held in memory. An average interval
+above the effective red timer or maximum age flags a slow meter. Repeated
+identical reports count as fresh, so cadence cannot prove meter accuracy.
+Invalid power always pauses control immediately. Persistent missing-power
+warnings wait 120 seconds during initial acquisition and 30 seconds after
+a working sensor disappears. Stale values trigger immediate warnings during
+operation. Turning management off silences power warnings.
+
+Yellow tracks the moving average even during red periods. Each timer clears
+when its own reading falls to the hysteresis boundary. Dispatch resets both.
+The countdown uses the earlier active deadline and respects the interval
+between commands. Without a candidate it reads zero. If the threshold expires
+with no load to shed, a persistent warning asks for manual consumption reduction.
 
 Frequent shedding protection is always active. Upgrades remove the old toggle
 and preserve the configured duration. The controller counts confirmed
 automatic restorations separately for each load. If it sheds the same load
 again after two restorations in the preceding 30 minutes, it records the
 suspension, resets that counter and skips the load during LIFO restoration.
-Manual activation remains possible. The deadline survives restarts. Expiry
+Manual activation leaves the suspension deadline and recent automatic
+restorations intact. A further disconnection during suspension keeps the
+original deadline. The deadline survives restarts. Expiry
 makes the load eligible for the usual checks and never forces a restart.
 
 **Contracted-power examples** (generic; not tied to any specific installation):
@@ -133,9 +156,15 @@ peaks** and is **not certified protection**.
 - Shed-then-restore is **LIFO**; restore requires a fixed pause + available
   power ≥ expected load power + final delay. Present power is the maximum of
   instantaneous consumption and moving average. Expected load power is the
-  maximum of configured estimate and the latest positive reading while on,
-  persisted across restarts. Zero consumption while off is never an estimate.
-  Unknown/unavailable or disabled loads are not automatically restored.
+  maximum of the configured estimate, latest positive reading and the peak
+  confirmed over 30 running minutes. The peak uses the lower of adjacent
+  distinct reports to reject isolated spikes. The window pauses while off
+  and lives in RAM. The expected power at dispatch survives restart while
+  queued. Individual readings older than the configured maximum age are ignored.
+  Unavailable, disabled, suspended or unestimated loads retain their position
+  and can be skipped temporarily. A blocked load triggers a warning after
+  five minutes, except for scheduled suspension. An eligible load with
+  insufficient power keeps precedence. A candidate change resets readiness.
 - Total and individual power sensors must expose W, kW or MW; readings are
   converted to watts. Missing or unsupported units make a reading invalid.
 - Yellow/red zones, invalid total power, master-switch changes and restart
@@ -145,7 +174,8 @@ peaks** and is **not certified protection**.
   only once the entity reports the expected switch state or exact HVAC mode.
   This is **entity-state confirmation, not independent physical proof**.
 - An unconfirmed command blocks all restorations. During continuous overload
-  the next eligible load can be shed after the inter-load delay. Each pending
+  the next eligible load can be shed after the inter-load delay only if
+  current power still exceeds the effective yellow threshold. Each pending
   load is excluded until confirmation or supervised recovery, even after restart.
   After 30 seconds a persistent warning appears and the optional notification
   target receives an alert. The zone sensor exposes `pending_commands` and
@@ -159,7 +189,17 @@ peaks** and is **not certified protection**.
   Queue, command, event and mode changes trigger immediate atomic saves.
   A failed intent write prevents dispatch. Storage recovery allows automatic
   control to resume unless an uncertain command still needs confirmation.
-  Check `storage_error`, `power_error` and `invalid_hysteresis` on the zone sensor.
+  Check `storage_error`, `storage_locked` and `power_error` on the zone sensor.
+  Unreadable state or ambiguous management flags, queue or commands stop
+  control and prevent overwrites. Inspect the notification and restore a
+  known-good Home Assistant backup before resuming. Unusable event records
+  are skipped individually. Damaged HVAC mode or suspension data blocks
+  restoration for affected loads.
+- Recorder omits the live `loads` array, instantaneous margin, zone timers,
+  report age and interval, pending command details, cumulative event list and
+  duplicate restoration seconds. These attributes remain available to cards
+  and automations. Both countdown states and individual events retain normal
+  history under the user's Recorder settings. Existing records are unchanged.
 - Concurrent scheduled cycles cannot dispatch duplicate commands.
 - Restoration timing is **not** shortened in aggressive mode.
 - **Not certified electrical protection.**
@@ -193,7 +233,7 @@ One device per instance. Native platforms:
   seconds until both the overload threshold and the inter-load delay allow
   another disconnection. A sustained overload retains the elapsed threshold
   time while the inter-load delay runs out. With an unconfirmed disconnection
-  during continuous overload, only the inter-load delay applies.
+  during continuous overload, the instantaneous check still applies.
 - **Attesa ripristino** (`<entry>_restoration_countdown`) — seconds remaining in
   the current fixed pause or suspension or final continuous restore delay; **0 s** when no
   timed phase is active. It does not predict when sufficient power will return.
@@ -247,8 +287,9 @@ loads:
 The list includes disabled and unavailable devices. Feedback is `on`, `off`
 or `unavailable`. Climate modes other than off count as on when available.
 `measured_w` is a current reading, including zero, while `estimated_w` is
-configured for the relevant mode. `power_w` uses the higher of that estimate
-and the last positive observation. Missing power values are null. A manual
+configured for the relevant mode. `power_w` includes the estimate, `last_positive_w` and
+`recent_peak_w` as described above. The `restore_block` attribute identifies
+loads skipped during restoration. Missing power values are null. A manual
 restart of an appliance can appear as on while it is still queued until the
 controller processes it. The list is ordered by priority even though restoration
 starts with the last load shed.

@@ -1,9 +1,9 @@
 # loadManager roadmap
 
-## 0.2.0b6 — Supervised acceptance
+## 0.2.0b7 — Supervised acceptance
 
 - [ ] Back up configuration and persistent storage. Verify the upgrade from
-  0.1.0, 0.2.0b1 and 0.2.0b3, existing identities, recovery procedure and a single card registration
+  0.1.0, 0.2.0b1, 0.2.0b3 and 0.2.0b6, existing identities, recovery procedure and a single card registration
   after reloads and restarts.
 - [ ] Verify migrated restoration seconds, inter-load timing, countdown
   synchronization after phone sleep and zero-delay behavior with simulated loads.
@@ -18,6 +18,9 @@
   automatic recovery. Use simulated loads to verify late confirmations,
   the 30-second alert, per-load suspension across restart and recovery
   with multiple pending commands before any supervised appliance tests.
+- [ ] Verify alternating thresholds, skipped loads returning to the queue,
+  original suspension deadlines after manual activation and overload warnings
+  without an eligible load. Compare Recorder growth and both countdown histories.
 - [ ] Verify the log, the latest five records and the full 20-event history.
 
 ## Stable 0.2.0

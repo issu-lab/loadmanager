@@ -32,12 +32,12 @@ and entities.
 | Setup difficulty | 🟡 Intermediate; requires conservative device estimates and supervised testing |
 | Documentation | README and configuration reference |
 | Stable version | `0.1.0` / GitHub tag `v0.1.0` |
-| Development version | `0.2.0b6` · supervised beta testing pending |
+| Development version | `0.2.0b7` · supervised beta testing pending |
 | Home Assistant | Minimum packaged version `2026.2.3`; automated runtime tests on that version |
 | Instances | One per Home Assistant |
 
 > [!WARNING]
-> The card and new sensors in 0.2.0b6 are awaiting supervised field tests.
+> The card and new sensors in 0.2.0b7 are awaiting supervised field tests.
 > Validate your own installation and device feedback before relying on automation. It can switch real loads and is not certified electrical
 > protection. The master starts **off** on a new installation. Never manage the
 > same loads with both loadManager and the AppDaemon Load Manager.
@@ -67,12 +67,21 @@ with independent configuration and stored state.
 A periodic controller reads the total power sensor. Yellow decisions use the
 moving average; red decisions use instantaneous normalized consumption. Export
 remains visible as a negative reading but counts as zero for control decisions.
+The timers run independently. A red excursion preserves elapsed yellow time
+while the average remains high. The first timer to expire can trigger shedding.
 After startup stabilization and a persistence timer, the active load with the lowest disconnection-order number is requested off. State and events are updated only after entity feedback.
 
 Restoration checks the most recently shed eligible load first. It requires a fixed pause,
 available power for the expected load, and a continuous final delay. Both present
 and averaged consumption are checked. Zero consumption while a load is off is
-never treated as its expected running power.
+never treated as its expected running power. The estimate includes a confirmed
+peak over 30 minutes of operation. Unavailable loads keep their queue position
+while other eligible loads can return. Insufficient capacity for an eligible
+load holds the queue.
+
+Choose loads that tolerate an interruption and unattended restart. A storage
+water heater with suitable controls may be appropriate. Avoid irons, washing
+machines and appliances that could restart unexpectedly or lose a cycle.
 
 A shed load has no automatic expiry: it stays queued until sufficient power
 is available, even hours later. Both instantaneous and averaged power must leave
@@ -81,21 +90,30 @@ If margin is lost, the final delay restarts. Stored shed loads survive a restart
 restoration requires management enabled, valid readings and confirmed commands.
 Every cycle checks the full queue. A load turned on externally leaves the
 queue and can be shed again. The log distinguishes external activation from
-automatic restoration.
+automatic restoration. Manual activation preserves the original suspension
+deadline and recent automatic restoration count.
 
 **Advanced settings** include a maximum age for total power reports (60 seconds
 by default). Missing or stale power pauses switching. Frequent shedding protection
 is always active and suspends restoration of a single load for 60 minutes
 when it is shed again after two automatic restorations in the last 30 minutes.
 Other eligible loads can still return. Only the suspension duration can be
-changed in Advanced settings (minimum one minute). Upgrades retain the duration
+changed in Advanced settings (1–1440 minutes). Upgrades retain the duration
 and remove the old off switch.
 
 Pending commands survive restarts. An unconfirmed request blocks restoration.
 During sustained overload, loadManager can shed the next eligible load once
-the inter-load delay has passed. It never retries an unresolved command.
+the inter-load delay has passed and current consumption still exceeds the
+effective yellow threshold. It never retries an unresolved command.
 After 30 seconds it warns in Home Assistant and through the configured
 notification target. Failed storage writes pause automatic actions.
+
+**Upgrading to 0.2.0b7** — Check the total meter's usual reporting interval.
+A missing or stale report pauses control immediately. The zone sensor shows
+report age and cadence. Slow reporting raises a warning without changing the
+60-second default. Invalid hysteresis resets to 50 W or 10% of contracted
+power, whichever is lower. See the [configuration reference](docs/CONFIGURATION.md)
+for timer limits, recovery and Recorder exclusions.
 
 Supervised trials on `0.1.0b3` confirmed priority-based shedding at both
 thresholds and automatic restoration of the previous climate mode. On stable
@@ -132,7 +150,7 @@ are normalized in ascending numeric order, then renumbered 1..N; review the new
 order before enabling management after upgrading. Unique IDs, settings and the
 persistent shed queue are retained. The stored event history is not rewritten.
 
-## Optional dashboard card in 0.2.0b6
+## Optional dashboard card in 0.2.0b7
 
 The beta bundles the card and editor with the integration. The stable 0.1.0
 download linked below does not include them. Back up your Home Assistant
@@ -188,7 +206,10 @@ asks for confirmation, as it also pauses restoration.
 The managed loads sensor exposes configured loads in shedding order. Physical
 feedback, inclusion in management and queue membership are independent.
 The available margin sensor reports the distance to the effective yellow
-threshold. **Restoration uses a different budget.** Expand a waiting load to
+threshold. In the red zone the card replaces a positive estimate with
+**Overload**. The sensor retains its numeric value. With no available load
+the disconnection countdown reads zero and the card flags the overload.
+**Restoration uses a different budget.** Expand a waiting load to
 compare its expected watts with the remaining contracted capacity. See the
 [entity reference and example](docs/CONFIGURATION.md#dashboard-data) for details.
 

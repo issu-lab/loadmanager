@@ -92,13 +92,14 @@ function summaryHeight(height) {
 function meter(data, t, w, summary = null) {
   const p = watts(data.real_power), avg = watts(data.average_power), margin = watts(data.available_margin);
   const {yellow_threshold:y, red_threshold:r} = data.zone.attributes;
+  const overload = data.zone.state === "red" && margin > 0;
   const scale = Math.max(r * 1.14, p || 0, 1);
   const bar = y > 0 && r >= y ? `
     <div class="bar" style="--y:${100*y/scale}%;--r:${100*r/scale}%">
       ${Number.isFinite(p) ? `<i style="left:${Math.min(99,100*Math.max(0,p)/scale)}%"></i>` : ""}
     </div>` : "";
   const metrics = `<div class="metrics"><div><small>${summary ? t("Stima disponibile","Est. available") : t("Stima potenza disponibile","Estimated available power")}</small>
-    <b class="${margin > 0 ? "positive" : margin < 0 ? "negative" : ""}">${w(margin)}</b></div>
+    <b class="${overload ? "negative" : margin > 0 ? "positive" : margin < 0 ? "negative" : ""}">${overload ? t("Sovraccarico","Overload") : w(margin)}</b></div>
     <div><small>${t("Potenza stabilizzata","Smoothed power")}</small>
     <b class="${avg > y ? "yellow" : ""}">${w(avg)}</b></div></div>`;
   if (summary) {
@@ -167,7 +168,7 @@ function progress(data, t, w) {
   return result;
 }
 
-function loadRow(d, phase, t, w) {
+function loadRow(d, phase, t, w, expanded) {
   const shed = d.shed_by_loadmanager;
   const on = d.state === "on", lost = d.state === "unavailable";
   let state = lost ? t("Non disponibile","Unavailable") : on ? t("Acceso","On") : t("Spento","Off");
@@ -178,6 +179,11 @@ function loadRow(d, phase, t, w) {
     if (shed && d.power_w > 0) detail = t("Previsti ","Expected ") + w(d.power_w);
     else if (on && Number.isFinite(d.measured_w)) detail = w(d.measured_w);
     else if (on && d.estimated_w > 0) detail = t("Stima ","Estimate ") + w(d.estimated_w);
+  }
+  if (expanded && d.power_sensor) {
+    detail = [[t("Stima","Estimate"),d.estimated_w],[t("Ultima positiva","Last positive"),d.last_positive_w],
+      [t("Picco 30 min","30 min peak"),d.recent_peak_w],[t("Previsti","Expected"),d.power_w]]
+      .filter(([,v])=>v>0).map(([label,v])=>label+" "+w(v)).join(" · ");
   }
   const tone = shed ? "red" : lost ? "yellow" : on && d.enabled ? "green" : "";
   return `<div class="load ${shed ? "shed" : ""}"><small>${Number(d.priority)}</small>
@@ -378,7 +384,7 @@ class LoadManagerCard extends HTMLElement {
         <span class="grow">${names[key]}<small>${info}</small></span>${icon(expanded?"chevron-up":"chevron-down")}</button>${content}</section>`;
     };
     const rows = loads.filter(d => this.open.has("loads") || d.shed_by_loadmanager || phases.has(d.entity_id))
-      .map(d => loadRow(d,phases.get(d.entity_id),t,w)).join("");
+      .map(d => loadRow(d,phases.get(d.entity_id),t,w,this.open.has("loads"))).join("");
     const mode = e => e?.state === "on" ? t("attiva","on") : e?.state === "off" ? t("disattivata","off") : "—";
     const modes = t("Automatica ","Automatic ")+mode(data.automation)+t(" · Aggressiva "," · Aggressive ")+mode(data.aggressive);
     const events = valid(data.last_event) ? data.last_event.attributes.events || [] : [];
@@ -455,9 +461,13 @@ class LoadManagerCard extends HTMLElement {
       counts.filter(([n])=>n).map(([n,label])=>n+" "+label).join(" · ");
     const warnings = [];
     const attr = data.zone.attributes;
-    if (attr.storage_error) warnings.push(t("Salvataggio fallito · Interventi sospesi","Storage failed · Actions paused"));
-    if (attr.power_error) warnings.push(t("Potenza assente o non aggiornata","Power missing or stale"));
-    if (attr.invalid_hysteresis) warnings.push(t("Isteresi superiore al 10%","Hysteresis exceeds 10%"));
+    if (attr.storage_locked) warnings.push(t("Dati salvati illeggibili · Gestione sospesa","Unreadable stored state · Management paused"));
+    else if (attr.storage_error) warnings.push(t("Salvataggio fallito · Interventi sospesi","Storage failed · Actions paused"));
+    if (attr.no_shedding_candidate) warnings.push(t("Sovraccarico in corso · Nessun carico disponibile per il distacco",
+      "Overload · No load available to shed"));
+    if (attr.settings_warnings?.length) warnings.push(t("Verifica impostazioni · ","Check settings · ")+escapeText(attr.settings_warnings.join(", ")));
+    if (zone !== "off" && !attr.power_error && attr.slow_reports)
+      warnings.push(t("Sensore lento · Intervallo medio ","Slow sensor · Average interval ")+num.format(attr.report_interval_s)+" s");
     for (const pending of attr.pending_commands || (attr.pending_command ? [attr.pending_command] : [])) {
       const device = loads.find(d=>d.entity_id===pending.entity_id);
       const status = pending.uncertain ? t("Verifica manuale necessaria","Manual check required") :
@@ -467,11 +477,22 @@ class LoadManagerCard extends HTMLElement {
         t(" · Ripristini sospesi"," · Restorations paused"));
     }
     for (const load of loads) {
+      const reason = {
+        missing_power:t("Potenza del carico sconosciuta","Load power unknown"),
+        disabled:t("Gestione disabilitata","Management disabled"),
+        unavailable:t("Carico non disponibile","Load unavailable"),
+        invalid_data:t("Dati da verificare","Check stored data")
+      }[load.restore_block];
+      if (reason) phases.set(load.entity_id,{text:t("Ripristino bloccato · ","Restoration blocked · ")+reason});
+      else if (load.shed_by_loadmanager && !phases.has(load.entity_id))
+        phases.set(load.entity_id,{text:t("In coda per il ripristino","Queued for restoration")});
       if (load.suspended_seconds > 0) phases.set(load.entity_id, {
-        text:t("Ripristino sospeso","Restoration suspended")+" · "+countdown(data.managed_loads,load.suspended_seconds)
+        text:t("Ripristino automatico sospeso","Automatic restoration suspended")+" · "+countdown(data.managed_loads,load.suspended_seconds)
       });
     }
-    if (zone === "power_unavailable") warnings.push(t("Potenza non disponibile · Interventi sospesi","Power unavailable · Actions paused"));
+    if (zone !== "off" && attr.power_status === "startup") warnings.push(t("In attesa del sensore di potenza","Waiting for power sensor"));
+    else if (zone !== "off" && attr.power_status === "stale") warnings.push(t("Ultima lettura della potenza · ","Last power report · ")+num.format(attr.report_age_s)+t(" s fa · Interventi sospesi"," s ago · Actions paused"));
+    else if (zone === "power_unavailable") warnings.push(t("Potenza non disponibile · Interventi sospesi","Power unavailable · Actions paused"));
     else if (zone === "off") warnings.push(t("Distacco e ripristino sospesi","Shedding and restoration paused"));
     else if (zone === "startup") warnings.push(t("Stabilizzazione in corso","Stabilization in progress"));
     if (!known || !valid(data.automation) || !valid(data.restoration_status) || !valid(data.disconnection_countdown))
@@ -497,7 +518,8 @@ class LoadManagerCard extends HTMLElement {
     } else if (compact) {
       const margin = watts(data.available_margin);
       const info = warnings[0] || actions[0] || (queued.length ? t("In coda · ","Queued · ")+queued.length :
-        w(watts(data.real_power))+" · "+t("Stima disponibile ","Est. available ")+w(margin));
+        w(watts(data.real_power))+" · "+(zone === "red" && margin > 0 ?
+          '<span class="negative">'+t("Sovraccarico","Overload")+'</span>' : t("Stima disponibile ","Est. available ")+w(margin)));
       content = `<ha-card><button data-action="open"><span class="grow"><span class="row head">${head}</span>
         <small>${this.pathError ? t("Verifica il percorso della vista","Check the view path") : info}</small></span>${icon("chevron-right")}</button></ha-card>`;
     } else {
