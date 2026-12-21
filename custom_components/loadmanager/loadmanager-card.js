@@ -185,6 +185,7 @@ function loadRow(d, phase, t, w, expanded) {
       [t("Picco 30 min","30 min peak"),d.recent_peak_w],[t("Previsti","Expected"),d.power_w]]
       .filter(([,v])=>v>0).map(([label,v])=>label+" "+w(v)).join(" · ");
   }
+  if (d.measurement_stale) detail = [detail,t("Lettura non aggiornata","Stale reading")].filter(Boolean).join(" · ");
   const tone = shed ? "red" : lost ? "yellow" : on && d.enabled ? "green" : "";
   return `<div class="load ${shed ? "shed" : ""}"><small>${Number(d.priority)}</small>
     <span>${escapeText(d.name)}<small>${detail}</small></span><span class="status ${tone}">${state}</span>
@@ -463,11 +464,15 @@ class LoadManagerCard extends HTMLElement {
     const attr = data.zone.attributes;
     if (attr.storage_locked) warnings.push(t("Dati salvati illeggibili · Gestione sospesa","Unreadable stored state · Management paused"));
     else if (attr.storage_error) warnings.push(t("Salvataggio fallito · Interventi sospesi","Storage failed · Actions paused"));
+    if (attr.repair_available) warnings.push(t("Impostazioni dell’integrazione → Ripristino dati","Integration settings → Recover data"));
+    if (attr.invalid_settings) warnings.push(t("Gestione sospesa · Correggi le impostazioni dell’integrazione","Management paused · Correct integration settings"));
     if (attr.no_shedding_candidate) warnings.push(t("Sovraccarico in corso · Nessun carico disponibile per il distacco",
       "Overload · No load available to shed"));
     if (attr.settings_warnings?.length) warnings.push(t("Verifica impostazioni · ","Check settings · ")+escapeText(attr.settings_warnings.join(", ")));
     if (zone !== "off" && !attr.power_error && attr.slow_reports)
-      warnings.push(t("Sensore lento · Intervallo medio ","Slow sensor · Average interval ")+num.format(attr.report_interval_s)+" s");
+      warnings.push(t("Sensore lento · Intervallo mediano ","Slow sensor · Median interval ")+num.format(attr.report_interval_s)+" s");
+    if (zone !== "off" && !attr.power_error && attr.irregular_reports)
+      warnings.push(t("Aggiornamenti irregolari · ","Irregular updates · ")+num.format(attr.late_reports_pct)+t("% in ritardo","% late"));
     for (const pending of attr.pending_commands || (attr.pending_command ? [attr.pending_command] : [])) {
       const device = loads.find(d=>d.entity_id===pending.entity_id);
       const status = pending.uncertain ? t("Verifica manuale necessaria","Manual check required") :

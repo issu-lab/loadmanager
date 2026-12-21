@@ -43,6 +43,17 @@ try {
   card.setConfig({});
   card.hass=hass();
   const normalZone = states["sensor.renamed_zone"];
+  const originalName = loads[0].name;
+  loads[0].name = 'A & "B" <img src=x onerror=alert(1)> <script>';
+  loads[0].measurement_stale = true;
+  set("zone","green",{...normalZone.attributes,repair_available:true,
+    irregular_reports:true,late_reports_pct:20});
+  card.hass=hass();
+  check(!el(".load img") && !el(".load script") && el(".load").textContent.includes(loads[0].name),"Literal load names");
+  check(el(".load").innerText.includes("Lettura non aggiornata") &&
+    el(".notice").innerText.includes("20% in ritardo") && el(".notice").innerText.includes("Ripristino dati"),"Recovery and meter warnings");
+  loads[0].name = originalName;
+  delete loads[0].measurement_stale;
   loads[0].suspended_seconds=3598;
   set("restoration_status","suspended",{entity_id:"switch.a"});
   set("zone","green",{...normalZone.attributes,storage_error:true,

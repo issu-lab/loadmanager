@@ -32,12 +32,12 @@ and entities.
 | Setup difficulty | 🟡 Intermediate; requires conservative device estimates and supervised testing |
 | Documentation | README and configuration reference |
 | Stable version | `0.1.0` / GitHub tag `v0.1.0` |
-| Development version | `0.2.0b7` · supervised beta testing pending |
+| Development version | `0.2.0b8` · supervised beta testing pending |
 | Home Assistant | Minimum packaged version `2026.2.3`; automated runtime tests on that version |
 | Instances | One per Home Assistant |
 
 > [!WARNING]
-> The card and new sensors in 0.2.0b7 are awaiting supervised field tests.
+> The card and new sensors in 0.2.0b8 are awaiting supervised field tests.
 > Validate your own installation and device feedback before relying on automation. It can switch real loads and is not certified electrical
 > protection. The master starts **off** on a new installation. Never manage the
 > same loads with both loadManager and the AppDaemon Load Manager.
@@ -104,16 +104,31 @@ and remove the old off switch.
 Pending commands survive restarts. An unconfirmed request blocks restoration.
 During sustained overload, loadManager can shed the next eligible load once
 the inter-load delay has passed and current consumption still exceeds the
-effective yellow threshold. It never retries an unresolved command.
+effective yellow threshold. A reading at or below that threshold during a
+pending disconnection cancels the yellow timer. A late confirmation alone
+cannot trigger another disconnection. The red timer remains independent.
+loadManager never retries an unresolved command.
 After 30 seconds it warns in Home Assistant and through the configured
 notification target. Failed storage writes pause automatic actions.
 
-**Upgrading to 0.2.0b7** — Check the total meter's usual reporting interval.
+**Upgrading to 0.2.0b8** — Check the total meter's usual reporting interval.
 A missing or stale report pauses control immediately. The zone sensor shows
 report age and cadence. Slow reporting raises a warning without changing the
 60-second default. Invalid hysteresis resets to 50 W or 10% of contracted
-power, whichever is lower. See the [configuration reference](docs/CONFIGURATION.md)
-for timer limits, recovery and Recorder exclusions.
+power, whichever is lower.
+
+Individual load readings expire after five minutes. The latest positive
+observation is valid for 24 hours from the sensor report. Older versions
+stored no observation date, so those observations are ignored on upgrade.
+Check your configured estimates, especially for loads without regular reports.
+Power already saved for a queued load remains valid for that cycle.
+
+When data is damaged, open **Configure → Recover data**. Check the affected
+devices and read the scope before confirming. Full recovery clears the
+operational history, queue, suspensions and pending commands. Configuration
+is preserved. Recovery leaves automatic management off until you enable it.
+See the [configuration reference](docs/CONFIGURATION.md) for timer limits,
+recovery and Recorder exclusions.
 
 Supervised trials on `0.1.0b3` confirmed priority-based shedding at both
 thresholds and automatic restoration of the previous climate mode. On stable
@@ -150,7 +165,7 @@ are normalized in ascending numeric order, then renumbered 1..N; review the new
 order before enabling management after upgrading. Unique IDs, settings and the
 persistent shed queue are retained. The stored event history is not rewritten.
 
-## Optional dashboard card in 0.2.0b7
+## Optional dashboard card in 0.2.0b8
 
 The beta bundles the card and editor with the integration. The stable 0.1.0
 download linked below does not include them. Back up your Home Assistant

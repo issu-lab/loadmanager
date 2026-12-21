@@ -83,9 +83,13 @@ interval longer than the red timer or maximum age also raises a warning.
 
 The zone sensor reports `report_age_s`, `report_interval_s`, `max_power_age`,
 `power_status`, `power_reliable`, `slow_reports` and `settings_warnings`.
-Up to 20 distinct report timestamps are held in memory. An average interval
-above the effective red timer or maximum age flags a slow meter. Repeated
-identical reports count as fresh, so cadence cannot prove meter accuracy.
+The last 20 distinct report timestamps stay in memory. After at least ten
+intervals, `report_interval_s` is the median interval. The deadline is the
+shorter of the effective red timer and maximum report age. A median above
+the deadline flags slow reporting. `late_reports_pct` is the percentage of
+intervals above the deadline. At 20% or more, `irregular_reports` is true.
+These warnings are diagnostic only. Repeated identical reports count as
+fresh, so cadence cannot prove meter accuracy.
 Invalid power always pauses control immediately. Persistent missing-power
 warnings wait 120 seconds during initial acquisition and 30 seconds after
 a working sensor disappears. Stale values trigger immediate warnings during
@@ -160,7 +164,11 @@ peaks** and is **not certified protection**.
   confirmed over 30 running minutes. The peak uses the lower of adjacent
   distinct reports to reject isolated spikes. The window pauses while off
   and lives in RAM. The expected power at dispatch survives restart while
-  queued. Individual readings older than the configured maximum age are ignored.
+  queued. Individual readings older than 300 seconds are ignored and
+  marked `measurement_stale`. The last positive observation expires 24 hours
+  after its report, including time spent offline. Reports without a saved
+  timestamp from earlier versions are ignored. Configured estimates remain
+  valid. Neither age limit is configurable.
   Unavailable, disabled, suspended or unestimated loads retain their position
   and can be skipped temporarily. A blocked load triggers a warning after
   five minutes, except for scheduled suspension. An eligible load with
@@ -175,7 +183,10 @@ peaks** and is **not certified protection**.
   This is **entity-state confirmation, not independent physical proof**.
 - An unconfirmed command blocks all restorations. During continuous overload
   the next eligible load can be shed after the inter-load delay only if
-  current power still exceeds the effective yellow threshold. Each pending
+  current power still exceeds the effective yellow threshold. A reading at or
+  below it during a pending disconnection breaks continuity, including on the
+  confirmation tick. Both instantaneous and smoothed readings must exceed it
+  again to start a fresh yellow timer. Red timing stays independent. Each pending
   load is excluded until confirmation or supervised recovery, even after restart.
   After 30 seconds a persistent warning appears and the optional notification
   target receives an alert. The zone sensor exposes `pending_commands` and
@@ -191,12 +202,12 @@ peaks** and is **not certified protection**.
   control to resume unless an uncertain command still needs confirmation.
   Check `storage_error`, `storage_locked` and `power_error` on the zone sensor.
   Unreadable state or ambiguous management flags, queue or commands stop
-  control and prevent overwrites. Inspect the notification and restore a
-  known-good Home Assistant backup before resuming. Unusable event records
+  control and prevent automatic overwrites. Inspect the notification and use
+  a known-good Home Assistant backup or the guided recovery described below. Unusable event records
   are skipped individually. Damaged HVAC mode or suspension data blocks
   restoration for affected loads.
 - Recorder omits the live `loads` array, instantaneous margin, zone timers,
-  report age and interval, pending command details, cumulative event list and
+  report age, median interval, late percentage, pending command details, cumulative event list and
   duplicate restoration seconds. These attributes remain available to cards
   and automations. Both countdown states and individual events retain normal
   history under the user's Recorder settings. Existing records are unchanged.
@@ -352,6 +363,32 @@ Select an existing `notify` entity in advanced settings. loadManager calls
 so a target does not need optional title support. Legacy stored `notify.*`
 service identifiers remain supported. Delivery failures are logged and do not
 undo confirmed load accounting. No outbound notification is sent during setup.
+
+## Recovering damaged data
+
+A confirmed external restart ends a load's previous shedding cycle. It clears
+blocks caused by invalid stored HVAC mode or frozen power. Existing suspension
+deadlines and recent automatic restoration counts survive. Damaged suspension
+records and ambiguous blocks from previous versions require confirmation.
+
+1. Check the actual devices and any outstanding commands. If possible, back
+   up Home Assistant before discarding data.
+2. Open **Configure → Recover data**. This option appears only when recovery
+   is needed. Resolve an outstanding command for that load first.
+3. For an isolated block, select the affected load. Recovery ends that
+   queued cycle and clears its damaged state. Other loads, valid suspension
+   deadlines and event history remain intact.
+4. For unreadable or ambiguous global state, only full recovery is available.
+   This discards operational history, pending requests, queue, saved modes,
+   observations and suspensions. It preserves configured settings and loads.
+5. Confirm the scope explicitly. Recovery sends no device commands. Verify
+   the device states before manually enabling management again.
+
+Malformed settings pause the controller. **Configure** shows the fields
+that require correction. Saved settings are preserved until you submit the
+form. Usable legacy durations outside today's selector ranges still produce
+warnings, including a zero inter-load delay. The five-minute blocked-load
+notification timer restarts after reload and is kept in memory only.
 
 ## Recovery after an unconfirmed command
 
