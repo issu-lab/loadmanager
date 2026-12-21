@@ -115,13 +115,33 @@ function meter(data, t, w, summary = null) {
     ${metrics}</div>`;
 }
 
+function duration(seconds) {
+  const hours = Math.floor(seconds/3600), minutes = Math.floor(seconds/60)%60;
+  const rest = seconds%60;
+  const pad = n => String(n).padStart(2,"0");
+  const parts = [];
+  if (hours) parts.push(hours+" h");
+  if (minutes || (hours && rest)) parts.push((hours ? pad(minutes) : minutes)+" min");
+  if (rest) parts.push((hours || minutes ? pad(rest) : rest)+" s");
+  return parts.join(" ");
+}
+
+// Anchor to the sensor report, even when opening a popup between samples.
+function countdown(entity, seconds) {
+  const stamp = Date.parse(entity.last_updated);
+  const base = Number.isFinite(stamp) ? Math.min(stamp,Date.now()) : Date.now();
+  const value = Number(seconds);
+  const end = base + (Number.isFinite(value) ? Math.max(0,value)*1000 : 0);
+  return `<span data-deadline="${end}"></span>`;
+}
+
 function progress(data, t, w) {
   const result = new Map();
   if (data.automation?.state !== "on") return result;
   const stop = data.disconnection_countdown;
   if (valid(stop) && stop.attributes.entity_id && ["red","yellow"].includes(data.zone.state)) {
     result.set(stop.attributes.entity_id, {
-      text:t("Possibile distacco","Possible disconnection") + " · " + Number(stop.state) + " s"
+      text:t("Possibile distacco","Possible disconnection") + " · " + countdown(stop,stop.state)
     });
   }
   const status = data.restoration_status;
@@ -137,7 +157,7 @@ function progress(data, t, w) {
   if (!entity_id || !phase) return result;
   const timed = ["backoff","countdown"].includes(status.state);
   const missing = missing_w > 0 ? t("Mancano ","Short by ") + w(missing_w) : "";
-  const text = phase + (timed ? " · " + Number(remaining_seconds) + " s" : missing ? " · " + missing : "");
+  const text = phase + (timed ? " · " + countdown(status,remaining_seconds) : missing ? " · " + missing : "");
   const details = missing ? `<details class="phase" data-key="budget">
     <summary><span>${phase}</span><b class="yellow">${missing}</b></summary>
     <div class="row">${t("Potenza prevista","Expected power")}<b>${w(expected_w)}</b></div>
@@ -245,6 +265,27 @@ class LoadManagerCard extends HTMLElement {
     this.popup.close();
     this.open.clear();
     this.render();
+  }
+  connectedCallback() {
+    this.updateClocks();
+  }
+  disconnectedCallback() {
+    clearTimeout(this.clockTimer);
+  }
+  updateClocks() {
+    clearTimeout(this.clockTimer);
+    if (!this.isConnected || !this.target) return;
+    const now = Date.now();
+    let next = Infinity;
+    for (const node of this.target.querySelectorAll("[data-deadline]")) {
+      const ms = Number(node.dataset.deadline) - now;
+      const seconds = Math.ceil(ms/1000);
+      node.textContent = seconds > 0 ? duration(seconds) :
+        translate(this.h)("Verifica in corso…","Checking…");
+      if (ms > 0) next = Math.min(next,ms - (seconds-1)*1000);
+    }
+    // Only the text changes. No HA requests or inferred state transitions.
+    if (Number.isFinite(next)) this.clockTimer = setTimeout(()=>this.updateClocks(),next);
   }
   getCardSize() {
     if (!this.config?.compact || (this.expanded && this.openBehavior === "expand")) return 8;
@@ -376,6 +417,8 @@ class LoadManagerCard extends HTMLElement {
     if (!valid(data.zone)) {
       this.popup.close();
       this.expanded = this.confirming = false;
+      clearTimeout(this.clockTimer);
+      this.target = null;
       this.previous = null;
       this.body.innerHTML = `<ha-card><div class="head">${t("loadManager non disponibile","loadManager unavailable")}</div></ha-card>`;
       return;
@@ -425,7 +468,7 @@ class LoadManagerCard extends HTMLElement {
     }
     for (const load of loads) {
       if (load.suspended_seconds > 0) phases.set(load.entity_id, {
-        text:t("Ripristino sospeso","Restoration suspended")+" · "+Math.ceil(load.suspended_seconds/60)+" min"
+        text:t("Ripristino sospeso","Restoration suspended")+" · "+countdown(data.managed_loads,load.suspended_seconds)
       });
     }
     if (zone === "power_unavailable") warnings.push(t("Potenza non disponibile · Interventi sospesi","Power unavailable · Actions paused"));
@@ -479,6 +522,7 @@ class LoadManagerCard extends HTMLElement {
       this.previous = content;
       this.target = target;
     }
+    this.updateClocks();
     if (popup && !this.popup.open && this.isConnected) this.popup.showModal();
   }
 }

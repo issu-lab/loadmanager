@@ -48,7 +48,7 @@ try {
   set("zone","green",{...normalZone.attributes,storage_error:true,
     pending_commands:[{entity_id:"switch.b",warned:true},{entity_id:"switch.c"}]});
   card.hass=hass();
-  check(el(".load").innerText.includes("Ripristino sospeso · 60 min"),"Visible suspension");
+  check(el(".load").innerText.includes("Ripristino sospeso · 59 min 58 s"),"Visible suspension");
   check(el("ha-card").innerText.includes("Kitchen · Nessuna conferma dopo 30 s") &&
     el("ha-card").innerText.includes("Oven · In attesa") &&
     el("ha-card").innerText.includes("Salvataggio fallito"),"Pending and storage warnings");
@@ -112,6 +112,37 @@ try {
   set("restoration_status","waiting_power",{entity_id:"switch.a"});
   card.hass={...hass(),language:"en"};
   check(el("ha-card").innerText.includes("Possible disconnection · 12 s"),"Candidate and English");
+  const realNow=Date.now, start=realNow(), before=calls.length;
+  let elapsed=0;
+  try {
+    Date.now=()=>start+elapsed*1000;
+    set("disconnection_countdown","65",{entity_id:"switch.b"});
+    states["sensor.renamed_disconnection_countdown"].last_updated=new Date(start).toISOString();
+    card.hass=hass();
+    const clockText=()=>el("[data-deadline]").textContent;
+    for(const [offset,label] of [[0,"1 min 05 s"],[1,"1 min 04 s"],[5,"1 min"],
+      [6,"59 s"],[64,"1 s"],[65,"Verifica in corso…"]]){
+      elapsed=offset;
+      card.updateClocks();
+      check(clockText()===label,"Clock at "+offset);
+    }
+    set("disconnection_countdown","3",{entity_id:"switch.b"});
+    states["sensor.renamed_disconnection_countdown"].last_updated=new Date(Date.now()-1000).toISOString();
+    card.hass={...hass(),language:"en"};
+    check(clockText()==="2 s","Report age and resync");
+    elapsed+=2;
+    card.updateClocks();
+    check(clockText()==="Checking…","English expiry");
+    set("zone","green",{yellow_threshold:3300,red_threshold:3990});
+    for(const [phase,seconds,label] of [["backoff",100,"1 min 40 s"],["countdown",3600,"1 h"],
+      ["countdown",3725,"1 h 02 min 05 s"]]){
+      set("restoration_status",phase,{entity_id:"switch.a",remaining_seconds:seconds});
+      card.hass=hass();
+      check(clockText()===label,phase+" duration");
+    }
+    check(calls.length===before,"Clocks do not issue commands");
+  } finally { Date.now=realNow; }
+  set("restoration_status","waiting_power",{entity_id:"switch.a"});
   set("zone","power_unavailable");set("real_power","unknown");
   card.hass=hass();check(el(".watts").innerText==="—","Missing power");
   const goodZone=states["sensor.renamed_zone"];

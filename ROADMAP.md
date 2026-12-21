@@ -1,10 +1,12 @@
 # loadManager roadmap
 
-## 0.2.0b3 — Supervised acceptance
+## 0.2.0b4 — Supervised acceptance
 
 - [ ] Back up configuration and persistent storage. Verify the upgrade from
-  0.1.0 and 0.2.0b1, existing identities, recovery procedure and a single card registration
+  0.1.0, 0.2.0b1 and 0.2.0b3, existing identities, recovery procedure and a single card registration
   after reloads and restarts.
+- [ ] Verify migrated restoration seconds, inter-load timing, countdown
+  synchronization after phone sleep and zero-delay behavior with simulated loads.
 - [ ] Verify device selection, renamed entities, section visibility, compact
   actions and popup behavior on phone, tablet and desktop in Home Assistant.
   Check both languages, light and dark themes, and control feedback.

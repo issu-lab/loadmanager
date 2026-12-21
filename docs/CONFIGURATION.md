@@ -56,7 +56,7 @@ Initial-only essentials are `name`, `power_sensor`, `contracted_power`.
 | `timer_yellow_seconds` | `100` s | yellow persistence before shedding |
 | `timer_red_seconds` | `10` s | red persistence before shedding |
 | `delay_between_switchoff` | `5` s | minimum time between two disconnections |
-| `delay_restore_minutes` | `1` min | final restore delay once conditions hold |
+| `delay_restore_seconds` | `60` s | final restore delay once conditions hold |
 | `exponential_pause_base` | `5` s | fixed initial pause, legacy key retained |
 | `loop_interval_seconds` | `5` s | evaluation interval |
 | `max_power_age` | `60` s | maximum age of total power reports, 15–3600 s |
@@ -64,6 +64,10 @@ Initial-only essentials are `name`, `power_sensor`, `contracted_power`.
 | `suspension_minutes` | `60` min | duration shown only when protection is enabled |
 | `notification_service` | none | optional `notify` target |
 | `startup_limit` | `4` cycles | stabilisation before acting (~20 s) |
+
+Use whole numbers for all durations. A zero final restoration delay skips
+only that delay. Power checks, the fixed pause, per-load suspension, queue
+order and pending command checks still apply.
 
 Threshold and final restoration timers use elapsed time from the first qualifying
 sample. Switching can occur on the first evaluation at or after the deadline.
@@ -105,7 +109,7 @@ extra configuration. Effective **only while the automation master switch is on**
 - **Intervention timing ÷3 with safety floor** (`clamp(normal/3, FLOOR, normal)`):
   `timer_yellow_seconds` ÷3, `timer_red_seconds` ÷3, min **1 cycle**, never `0`,
   never above normal.
-- **Unchanged:** `delay_between_switchoff`, `delay_restore_minutes`,
+- **Unchanged:** `delay_between_switchoff`, `delay_restore_seconds`,
   `exponential_pause_base`, `hysteresis`, `loop_interval_seconds`,
   `contracted_power`, `startup_limit`, `priority`, `enabled`, **restoration**,
   **fail-safe**, master switch.
@@ -186,7 +190,10 @@ One device per instance. Native platforms:
   `reason`, and structured `events` (latest 20 records). This replaces the
   former multiline sensor text. Raw event identifiers remain stable.
 - **Attesa soglia di distacco** (`<entry>_disconnection_countdown`) — remaining
-  threshold time or inter-load delay during an unconfirmed disconnection. Inter-load delay and device feedback may add time.
+  seconds until both the overload threshold and the inter-load delay allow
+  another disconnection. A sustained overload retains the elapsed threshold
+  time while the inter-load delay runs out. With an unconfirmed disconnection
+  during continuous overload, only the inter-load delay applies.
 - **Attesa ripristino** (`<entry>_restoration_countdown`) — seconds remaining in
   the current fixed pause or suspension or final continuous restore delay; **0 s** when no
   timed phase is active. It does not predict when sufficient power will return.
@@ -199,8 +206,10 @@ One device per instance. Native platforms:
   when Home Assistant uses Italian, English otherwise. The existing latest-event
   enum and structured history remain available for automations.
 
-Countdowns refresh on controller ticks (normally every five seconds), describe
-only the current phase, and do not guarantee a physical switching instant.
+Sensors report seconds on controller ticks (normally every five seconds).
+The card formats hours, minutes and seconds and updates the displayed time
+every second using the latest report. It sends no additional queries or commands.
+**Checking…** at zero means the next controller decision is still pending.
 A zero restore countdown must be read with **Stato ripristino**: it can mean
 no queued load or an indefinite wait for available power, not permission to switch.
 
@@ -334,12 +343,14 @@ arbitrary text inside the raw history list. The runtime diagnostic zone remains
 `power_unavailable` value instead of Home Assistant's reserved unavailable state.
 
 
-## Returning to the previous beta
+## Upgrading and rolling back
 
-Before upgrading, keep a Home Assistant backup with the previous integration
-and its storage. Disable automatic management and verify all loads and pending
-requests before downgrading. The previous beta understands only the oldest
-pending request and has no per-load suspension. Resolve outstanding commands
-first. Restore code and storage together from the matching backup if needed.
-After restart, verify actual device states and the queue before re-enabling
-automatic management.
+Back up Home Assistant before installation. Beta 0.2.0b4 migrates config entries
+to version 3. It converts `delay_restore_minutes` in both settings and overrides
+to `delay_restore_seconds` once. For example, 1.5 minutes becomes 90 seconds.
+Fractional seconds round up. The separate suspension duration stays in minutes.
+
+Earlier versions cannot read version 3 entries. Before a rollback, disable
+automatic management and check the loads and outstanding commands. Restore
+the previous integration, configuration and storage from the same backup.
+Verify physical states and the queue before re-enabling automatic management.

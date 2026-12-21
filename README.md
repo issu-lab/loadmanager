@@ -32,12 +32,12 @@ and entities.
 | Setup difficulty | 🟡 Intermediate; requires conservative device estimates and supervised testing |
 | Documentation | README and configuration reference |
 | Stable version | `0.1.0` / GitHub tag `v0.1.0` |
-| Development version | `0.2.0b3` · supervised beta testing pending |
+| Development version | `0.2.0b4` · supervised beta testing pending |
 | Home Assistant | Minimum packaged version `2026.2.3`; automated runtime tests on that version |
 | Instances | One per Home Assistant |
 
 > [!WARNING]
-> The card and new sensors in 0.2.0b3 are awaiting supervised field tests.
+> The card and new sensors in 0.2.0b4 are awaiting supervised field tests.
 > Validate your own installation and device feedback before relying on automation. It can switch real loads and is not certified electrical
 > protection. The master starts **off** on a new installation. Never manage the
 > same loads with both loadManager and the AppDaemon Load Manager.
@@ -116,15 +116,21 @@ state with separate load/reason/time attributes; raw history remains structured.
 Separate disconnection and restoration countdowns show **0 s** at rest. A restore
 status explains waits for power, the fixed pause and the final delay. A dedicated
 latest-intervention detail sensor shows the action, load, order, reason and local
-time directly in its state. Countdown updates follow controller ticks and do not
-guarantee a physical switching instant.
+time directly in its state. The card updates active countdowns locally every
+second. At zero it shows **Checking…** until the controller reports the next state.
+
+**Upgrading to 0.2.0b4** migrates the final restoration delay from minutes to
+seconds automatically. Back up Home Assistant before upgrading. The default is
+60 seconds. A value of zero allows restoration at the first eligible check
+after the fixed pause and all other safeguards. Frequent shedding suspension
+remains in minutes. Enter whole numbers for all durations.
 
 Version 0.1.0 retains the beta 3 change to the old descending-priority convention. Existing entries
 are normalized in ascending numeric order, then renumbered 1..N; review the new
 order before enabling management after upgrading. Unique IDs, settings and the
 persistent shed queue are retained. The stored event history is not rewritten.
 
-## Optional dashboard card in 0.2.0b3
+## Optional dashboard card in 0.2.0b4
 
 The beta bundles the card and editor with the integration. The stable 0.1.0
 download linked below does not include them. Back up your Home Assistant
