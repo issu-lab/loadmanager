@@ -423,10 +423,12 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
             adapter, "time", SimpleNamespace(time=lambda: clock.return_value + 10000)
         ):
             for t in (0, 4, 9.99):
+                self.states["sensor.total"].last_reported = datetime.fromtimestamp(10000+t)
                 clock.return_value = t
                 await c.async_tick()
                 self.assertFalse(self.calls)
             for t in (10, 14, 15, 20):
+                self.states["sensor.total"].last_reported = datetime.fromtimestamp(10000+t)
                 clock.return_value = t
                 await c.async_tick()
             self.assertEqual([x[2]["entity_id"] for x in self.calls], ["switch.heater", "switch.second"])
@@ -675,11 +677,14 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
             await c.async_tick()
             self.assertNotIn("power", c._alerts)
             for i in range(25):
-                c.record_report(SimpleNamespace(last_reported=datetime.fromtimestamp(2e9 + 20*i)))
+                c.record_report(SimpleNamespace(state="100", attributes={"unit_of_measurement": "W"},
+                    last_reported=datetime.fromtimestamp(2e9 + 15*i)))
             await c.async_tick()
             self.assertEqual(len(c._reports), 20)
-            self.assertEqual(c.report_interval, 20)
-            self.assertIn("slow", c._alerts)
+            self.assertEqual(c.report_interval, 15)
+            self.assertTrue(c.slow_reports)
+            self.assertEqual(c.late_percent, 0)
+            self.assertFalse({"slow", "irregular"} & c._alerts)
             self.power("unavailable")
             for now in (125, 154, 155):
                 await c.async_tick()
@@ -801,6 +806,25 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
         await other._async_load_storage()
         self.assertEqual(other.restore_candidate, key)
         self.assertEqual(other.saved_climate_modes[key], "cool")
+
+    async def test_reloaded_controller_requires_post_dispatch_report(self):
+        c = self.controller
+        self.power(4400)
+        stamp = self.states["sensor.total"].last_reported.timestamp()
+        c.last_switchoff_time = stamp
+        await c._async_save_storage()
+        other = self.make()
+        other._store = c._store
+        await other._async_load_storage()
+        await other.async_tick()
+        other._red_start -= 15
+        other._last_dispatch -= 15
+        await other.async_tick()
+        self.assertTrue(other.waiting_for_report)
+        self.assertFalse(self.calls)
+        self.power(4400)
+        await other.async_tick()
+        self.assertEqual(len(self.calls), 1)
 
     async def test_single_gap_does_not_trigger_irregular_warning(self):
         c = self.controller

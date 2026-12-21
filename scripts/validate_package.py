@@ -16,7 +16,7 @@ def validate() -> None:
     manifest = json.loads((component / "manifest.json").read_text())
     assert list(manifest) == ["domain", "name", *sorted(set(manifest) - {"domain", "name"})]
     assert manifest["domain"] == "loadmanager" and manifest["name"] == "loadManager"
-    assert manifest["version"] == (ROOT / "VERSION").read_text().strip() == "0.2.0b9"
+    assert manifest["version"] == (ROOT / "VERSION").read_text().strip() == "0.2.0b10"
     assert manifest["documentation"] == "https://github.com/issu-lab/loadmanager"
     assert manifest["codeowners"] == ["@issu-lab"]
     assert manifest["requirements"] == [] and manifest["config_flow"]
@@ -26,6 +26,14 @@ def validate() -> None:
     for path in component.rglob("*.json"):
         json.loads(path.read_text())
     assert (component / "strings.json").read_bytes() == (component / "translations/en.json").read_bytes()
+    for language in ("it", "en"):
+        labels = json.loads((component / "translations" / f"{language}.json").read_text())
+        for section in ("config", "options"):
+            message = labels[section]["error"]["invalid_order"]
+            assert "1" in message.split() and "100" in message
+        assert "remove" not in labels["config"]["step"]["device"]["data"]
+        assert "remove" not in labels["options"]["step"]["fix_device"]["data"]
+        assert "remove" in labels["options"]["step"]["edit_device"]["data"]
     for name, size in {"loadmanager-banner-light.png": (5120, 1280),
                        "loadmanager-banner-dark.png": (5120, 1280),
                        "loadmanager-social-preview.png": (1280, 640)}.items():

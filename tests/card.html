@@ -43,6 +43,13 @@ try {
   card.setConfig({});
   card.hass=hass();
   const normalZone = states["sensor.renamed_zone"];
+  const normalNotice = el(".notice")?.innerText;
+  set("zone","green",{...normalZone.attributes,slow_reports:true,report_interval_s:15});
+  card.hass=hass();
+  check(el(".notice")?.innerText === normalNotice,"Regular slow meter is diagnostic only");
+  set("zone","power_unavailable",{power_error:true,power_status:"stale",report_age_s:65});
+  card.hass=hass();
+  check(el(".notice").innerText.includes("Interventi sospesi"),"Stale meter warning");
   const originalName = loads[0].name;
   loads[0].name = 'A & "B" <img src=x onerror=alert(1)> <script>';
   loads[0].measurement_stale = true;
@@ -123,6 +130,9 @@ try {
   check(!el(".load") && el(".notice").innerText.includes("300 W"),"Hidden section");
   card.setConfig({});
   set("zone","yellow",{yellow_threshold:3300,red_threshold:3990});
+  set("disconnection_countdown","0",{entity_id:"switch.b",waiting_for_report:true});
+  card.hass=hass();
+  check(el("ha-card").innerText.includes("In attesa di una nuova lettura"),"Meter gate at zero");
   set("disconnection_countdown","12",{entity_id:"switch.b"});
   set("restoration_status","waiting_power",{entity_id:"switch.a"});
   card.hass={...hass(),language:"en"};

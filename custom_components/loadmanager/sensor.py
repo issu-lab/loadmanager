@@ -74,7 +74,6 @@ class ZoneSensor(LoadManagerEntity, SensorEntity):
             "power_status": self._controller.power_status,
             "slow_reports": self._controller.slow_reports,
             "power_reliable": not (self._controller.config_errors or self._controller.power_error
-                                   or self._controller.slow_reports
                                    or self._controller.irregular_reports),
             "yellow_timer": sm.yellow_timer,
             "red_timer": sm.red_timer,
@@ -244,7 +243,8 @@ class DisconnectionCountdownSensor(LoadManagerEntity, SensorEntity):
     @property
     def extra_state_attributes(self) -> dict:
         device = self._controller.shedding_candidate
-        return {"entity_id": device.entity_id if device else None,
+        return {"waiting_for_report": bool(device and self._controller.waiting_for_report),
+                "entity_id": device.entity_id if device else None,
                 "device": device.name if device else None}
 
 

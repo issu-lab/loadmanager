@@ -32,12 +32,12 @@ and entities.
 | Setup difficulty | 🟡 Intermediate; requires conservative device estimates and supervised testing |
 | Documentation | README and configuration reference |
 | Stable version | `0.1.0` / GitHub tag `v0.1.0` |
-| Development version | `0.2.0b9` · supervised beta testing pending |
+| Development version | `0.2.0b10` · supervised beta testing pending |
 | Home Assistant | Minimum packaged version `2026.2.3`; automated runtime tests on that version |
 | Instances | One per Home Assistant |
 
 > [!WARNING]
-> The card and new sensors in 0.2.0b9 are awaiting supervised field tests.
+> The card and new sensors in 0.2.0b10 are awaiting supervised field tests.
 > Validate your own installation and device feedback before relying on automation. It can switch real loads and is not certified electrical
 > protection. The master starts **off** on a new installation. Never manage the
 > same loads with both loadManager and the AppDaemon Load Manager.
@@ -52,14 +52,14 @@ and entities.
 | What you might see | Why it happens and what to check |
 |---|---|
 | A threshold is reached exactly | A new yellow or red condition starts only **above** its threshold. Hysteresis can keep an existing zone active at equality. |
-| Yellow remains visible after demand falls | The four-sample average controls yellow timing. **From b9**, at or below the instantaneous yellow threshold, yellow shedding waits. A matured timer can act on the next rise if the average stayed yellow. Red protection runs independently. |
+| Yellow remains visible after demand falls | The average uses the last four distinct meter reports. Polling one reading repeatedly cannot fill the window. Four reports at 15-second intervals span 45 seconds. **From b9**, at or below the instantaneous yellow threshold, yellow shedding waits. A matured timer can act on the next rise if the average stayed yellow. Red protection runs independently. |
 | A command is still awaiting confirmation | **All automatic restorations pause.** Retrying or adding another load with uncertain feedback could increase demand. Check the device, turn management off and use **Configure → Resolve pending command**. No automatic retry occurs. |
-| Another disconnection occurs before feedback arrives | During continuous overload, the next eligible load can be shed after the inter-load delay while instantaneous demand still exceeds yellow. A return to or below yellow during a pending disconnection breaks continuity and resets yellow timing. |
+| Another disconnection occurs before feedback arrives | **Each further disconnection requires a new total meter report after the previous request**, even if the device has already confirmed. During continuous overload, the inter-load delay still applies and instantaneous demand must still exceed yellow. A return to or below yellow during a pending disconnection breaks continuity and resets yellow timing. |
 | A smaller load could fit but remains off | The most recently shed eligible load keeps its place even when capacity is insufficient. Temporarily unavailable, disabled, suspended or unestimated loads are skipped without losing their place. |
 | A load has no usable power estimate | Zero watts is not a running-power budget. New loads need a positive estimate or a power sensor. Existing loads remain configured and can still be shed. Without a usable estimate or observation, automatic restoration waits. |
 | A manually restarted load is shed again | Manual activation ends the old cycle and preserves the original suspension deadline. After two automatic restorations in 30 minutes, another shed suspends automatic restoration for that load. Protection is always on. Only its duration is adjustable (default 60 minutes). |
 | Switching stops before a meter warning appears | Missing or stale total power pauses control immediately. The default age limit is 60 seconds. Initial acquisition allows 120 seconds before notification and a missing working meter allows 30 seconds. Stale readings during operation trigger an immediate warning. |
-| The meter shows slow or irregular reports | The median and late percentage are diagnostic only. They require ten intervals. Home Assistant counts repeated reports of the same value as fresh. Check the meter independently if its readings look frozen. |
+| The meter shows slow or irregular reports | **A steady 15-second meter produces no cadence warning.** Slow reporting stays in diagnostics. After ten intervals, a warning appears if at least 20% of intervals exceed twice the median. Home Assistant counts repeated reports of the same value as fresh. Check the meter independently if its readings look frozen. |
 
 **Before recovering data**, inspect the actual devices and back up Home Assistant.
 Full recovery overwrites damaged operational data, including the queue and
@@ -134,7 +134,7 @@ and remove the old off switch.
 
 Pending commands survive restarts. An unconfirmed request blocks restoration.
 During sustained overload, loadManager can shed the next eligible load once
-the inter-load delay has passed and current consumption still exceeds the
+the inter-load delay has passed and a new meter report still exceeds the
 effective yellow threshold. A reading at or below that threshold during a
 pending disconnection cancels the yellow timer. A late confirmation alone
 cannot trigger another disconnection. The red timer remains independent.
@@ -142,15 +142,15 @@ loadManager never retries an unresolved command.
 After 30 seconds it warns in Home Assistant and through the configured
 notification target. Failed storage writes pause automatic actions.
 
-**Upgrading to 0.2.0b9** — Check existing loads for missing estimates.
+**Upgrading to 0.2.0b10** — Check existing loads for missing estimates.
 The card flags loads with neither a sensor nor a positive estimate.
 The diagnostic download omits device names, entity IDs, timestamps and
 event history. Review remaining power readings and settings before sharing.
 
 Check the total meter's usual reporting interval.
 A missing or stale report pauses control immediately. The zone sensor shows
-report age and cadence. Slow reporting raises a warning without changing the
-60-second default. Invalid hysteresis resets to 50 W or 10% of contracted
+report age and cadence. Regular slow reporting alone raises no alert. The default
+maximum age remains 60 seconds. Invalid hysteresis resets to 50 W or 10% of contracted
 power, whichever is lower.
 
 Individual load readings expire after five minutes. The latest positive
@@ -201,7 +201,7 @@ are normalized in ascending numeric order, then renumbered 1..N; review the new
 order before enabling management after upgrading. Unique IDs, settings and the
 persistent shed queue are retained. The stored event history is not rewritten.
 
-## Optional dashboard card in 0.2.0b9
+## Optional dashboard card in 0.2.0b10
 
 The beta bundles the card and editor with the integration. The stable 0.1.0
 download linked below does not include them. Back up your Home Assistant

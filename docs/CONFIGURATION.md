@@ -71,7 +71,9 @@ order and pending command checks still apply.
 Threshold and final restoration timers use elapsed time from the first qualifying
 sample. Switching can occur on the first evaluation at or after the deadline.
 Gaps longer than two evaluation intervals reset timing and stabilization.
-The moving average covers four samples. The maximum report age uses Home
+The moving average covers the four most recent valid, distinct meter reports,
+including reports received between evaluations. Identical wattages at different
+timestamps count separately. Polling the same timestamp never adds a sample. The maximum report age uses Home
 Assistant's `last_reported`, including reports that repeat the same value.
 Choose an age longer than the sensor's usual reporting interval. Old hysteresis
 settings outside the allowed range reset to the smaller of 50 W and 10%
@@ -86,9 +88,11 @@ The zone sensor reports `report_age_s`, `report_interval_s`, `max_power_age`,
 The last 20 distinct report timestamps stay in memory. After at least ten
 intervals, `report_interval_s` is the median interval. The deadline is the
 shorter of the effective red timer and maximum report age. A median above
-the deadline flags slow reporting. `late_reports_pct` is the percentage of
-intervals above the deadline. At 20% or more, `irregular_reports` is true.
-These warnings are diagnostic only. Repeated identical reports count as
+the deadline sets `slow_reports` for diagnostics only. A steady slow cadence
+alone leaves `power_reliable` true and raises no notification or card warning.
+`late_reports_pct` counts intervals longer than twice the median as a percentage.
+At 20% or more, `irregular_reports` triggers a warning during active management
+with valid power. Cadence never changes switching timers. Repeated identical reports count as
 fresh, so cadence cannot prove meter accuracy.
 Invalid power always pauses control immediately. Persistent missing-power
 warnings wait 120 seconds during initial acquisition and 30 seconds after
@@ -186,6 +190,10 @@ peaks** and is **not certified protection**.
   before dispatch. Shed/restored accounting, events and notifications occur
   only once the entity reports the expected switch state or exact HVAC mode.
   This is **entity-state confirmation, not independent physical proof**.
+- After each disconnection request, the next one requires a total meter report
+  timestamped strictly after dispatch, even with immediate device feedback.
+  The first disconnection still uses the configured timer. When the countdown
+  expires before a fresh report arrives, `waiting_for_report` explains the wait.
 - An unconfirmed command blocks all restorations. During continuous overload
   the next eligible load can be shed after the inter-load delay only if
   current power still exceeds the effective yellow threshold. A reading at or

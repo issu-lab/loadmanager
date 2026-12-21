@@ -32,7 +32,7 @@ from homeassistant.helpers.storage import Store
 
 from .restoration import restoration_progress
 from .measurements import RunningPeak, cadence
-from .validation import has_estimate, diagnostic_config, invalid_settings, recover, settings_warnings, hysteresis
+from .validation import load_entity_id, has_estimate, diagnostic_config, invalid_settings, recover, settings_warnings, hysteresis
 from .const import DEFAULT_SUSPENSION_MINUTES, STORAGE_KEY, STORAGE_VERSION
 from .core import (
     CLIMATE_OFF,
@@ -144,6 +144,7 @@ class LoadManagerController:
         self.late_percent = None
         self.irregular_reports = False
         self._reports = deque(maxlen=20)
+        self._history_stamp = self._sample_stamp = None
         self._started = monotonic()
         self._had_power = False
         self._missing_since = None
@@ -455,6 +456,7 @@ class LoadManagerController:
         self.state_manager.reset_for_unavailable()
         self.restore_logic.clear_ready_since()
         self.power_monitor.clear()
+        self._history_stamp = None
         self.startup_counter = 0
 
     # --- main cycle --------------------------------------------------------
@@ -476,19 +478,31 @@ class LoadManagerController:
                 await self._async_save_storage()
             self._notify_entities()
 
-    def record_report(self, state):
-        if state is not None:
-            timestamp = state.last_reported.timestamp()
-            if not self._reports or timestamp > self._reports[-1]:
-                self._reports.append(timestamp)
+    def record_report(self, state, reported=None):
+        """Count each meter report once, including events between control ticks."""
+        if state is None:
+            return
+        stamp = (reported or state.last_reported).timestamp()
+        if self._reports and stamp < self._reports[-1]:
+            return
+        if not self._reports or stamp > self._reports[-1]:
+            self._reports.append(stamp)
+        if stamp == self._history_stamp:
+            return
+        self._history_stamp = stamp
+        watts = self._watts(state)
+        if watts is None or time.time() - stamp > self.config.get("max_power_age", 60):
+            self.power_monitor.clear()
+        else:
+            self.power_monitor.add_to_history(normalize_power(watts) or 0.0)
 
     def _diagnose_power(self, source, value, now):
+        self._sample_stamp = source.last_reported.timestamp() if source else None
         self.record_report(source)
         limit = self.config.get("max_power_age", 60)
         self.report_age = max(0, time.time() - source.last_reported.timestamp()) if source else None
         reports = self._reports
-        self.report_interval, self.late_percent, self.irregular_reports = cadence(
-            reports, min(limit, self.state_manager.timer_red_seconds))
+        self.report_interval, self.late_percent, self.irregular_reports = cadence(reports)
         stale = self.report_age is not None and self.report_age > limit
         self.power_error = value is None or stale
         if not self.power_error:
@@ -512,9 +526,6 @@ class LoadManagerController:
         self._alert("irregular", self.is_active and not self.power_error and self.irregular_reports,
                     "Aggiornamenti irregolari del sensore di potenza.",
                     "Irregular power sensor reports.")
-        self._alert("slow", self.is_active and not self.power_error and self.slow_reports,
-                    "Sensore lento. Verifica frequenza, timer rosso ed età massima.",
-                    "Slow sensor. Check reporting interval, red timer and maximum age.")
 
     async def _run_tick(self) -> None:
         was_pending = any(p["target"] == "off" for p in self.pending_commands.values())
@@ -554,7 +565,6 @@ class LoadManagerController:
         norm_p = normalize_power(real_p) or 0.0
         self.real_power = real_p
         self.normalized_power = norm_p
-        self.power_monitor.add_to_history(norm_p)
         avg_p = self.power_monitor.average()
         if avg_p is None:  # cannot happen after add_to_history, kept for safety
             avg_p = norm_p
@@ -647,8 +657,14 @@ class LoadManagerController:
             return 0
         return max(0, self.delay_between_switchoff - (monotonic() - self._last_dispatch))
 
+    @property
+    def waiting_for_report(self):
+        return self.last_switchoff_time is not None and (
+            self._sample_stamp is None or self._sample_stamp <= self.last_switchoff_time
+        )
+
     async def _switch_off_step(self) -> bool:
-        if self.blocked or self.shedding_paused:
+        if self.blocked or self.shedding_paused or self.waiting_for_report:
             return False
         if not can_switch_off(monotonic(), self._last_dispatch, self.delay_between_switchoff):
             _LOGGER.debug("Delay between switchoffs not elapsed, skipping")
@@ -740,6 +756,8 @@ class LoadManagerController:
                 await self._async_save_storage()
             return False
         if target == "off":
+            # A report received while persisting intent predates dispatch.
+            self.last_switchoff_time = max(time.time(), self._sample_stamp or 0)
             self._last_dispatch = monotonic()
             await self._turn_off(device)
         else:
@@ -966,6 +984,10 @@ class LoadManagerController:
             return None
         if entity_id != self.power_sensor and self._load_stale(state):
             return None
+        return self._watts(state)
+
+    @staticmethod
+    def _watts(state):
         value = parse_power(state.state)
         multiplier = {"W": 1, "kW": 1000, "MW": 1000000}.get(
             state.attributes.get("unit_of_measurement")
@@ -1063,7 +1085,7 @@ class LoadManagerController:
 
 
 def _device_from_config(data: dict[str, Any]) -> Device:
-    entity_id = data.get("entity_id") or data.get("switch") or data.get("climate") or data.get("input_boolean")
+    entity_id = load_entity_id(data)
     entity_type = data.get("entity_type") or (entity_id.split(".", 1)[0] if entity_id else "switch")
     estimated = data.get("estimated_power", 0)
     return Device(

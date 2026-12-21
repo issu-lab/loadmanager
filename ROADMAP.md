@@ -1,10 +1,13 @@
 # loadManager roadmap
 
-## 0.2.0b9 — Supervised acceptance
+## 0.2.0b10 — Supervised acceptance
 
 - [ ] Back up configuration and persistent storage. Verify the upgrade from
-  0.1.0, 0.2.0b1, 0.2.0b3, 0.2.0b6, 0.2.0b7 and 0.2.0b8, existing identities, recovery procedure and a single card registration
+  0.1.0, 0.2.0b1, 0.2.0b3, 0.2.0b6, 0.2.0b7, 0.2.0b8 and 0.2.0b9, existing identities, recovery procedure and a single card registration
   after reloads and restarts.
+- [ ] Verify steady 15-second reporting without warnings, distinct-report
+  averaging, the wait for a new report between disconnections, and irregular
+  and stale meter warnings under supervision.
 - [ ] Verify migrated restoration seconds, inter-load timing, countdown
   synchronization after phone sleep and zero-delay behavior with simulated loads.
 - [ ] Verify device selection, renamed entities, section visibility, compact

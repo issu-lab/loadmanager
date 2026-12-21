@@ -142,7 +142,9 @@ function progress(data, t, w) {
   const stop = data.disconnection_countdown;
   if (valid(stop) && stop.attributes.entity_id && ["red","yellow"].includes(data.zone.state)) {
     result.set(stop.attributes.entity_id, {
-      text:t("Possibile distacco","Possible disconnection") + " · " + countdown(stop,stop.state)
+      text:stop.attributes.waiting_for_report && Number(stop.state) === 0
+        ? t("In attesa di una nuova lettura","Waiting for a new reading")
+        : t("Possibile distacco","Possible disconnection") + " · " + countdown(stop,stop.state)
     });
   }
   const status = data.restoration_status;
@@ -471,8 +473,6 @@ class LoadManagerCard extends HTMLElement {
     if (attr.no_shedding_candidate) warnings.push(t("Sovraccarico in corso · Nessun carico disponibile per il distacco",
       "Overload · No load available to shed"));
     if (attr.settings_warnings?.length) warnings.push(t("Verifica impostazioni · ","Check settings · ")+escapeText(attr.settings_warnings.join(", ")));
-    if (zone !== "off" && !attr.power_error && attr.slow_reports)
-      warnings.push(t("Sensore lento · Intervallo mediano ","Slow sensor · Median interval ")+num.format(attr.report_interval_s)+" s");
     if (zone !== "off" && !attr.power_error && attr.irregular_reports)
       warnings.push(t("Aggiornamenti irregolari · ","Irregular updates · ")+num.format(attr.late_reports_pct)+t("% in ritardo","% late"));
     for (const pending of attr.pending_commands || (attr.pending_command ? [attr.pending_command] : [])) {

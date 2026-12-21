@@ -355,7 +355,7 @@ async def test_frontend_module_survives_entry_reload(hass, monkeypatch):
     resource, = http.async_register_static_paths.await_args.args[0]
     assert Path(resource.path).name == "loadmanager-card.js"
     assert Path(resource.path).is_file()
-    assert resource.url_path == "/loadmanager/loadmanager-card-0.2.0b9.js"
+    assert resource.url_path == "/loadmanager/loadmanager-card-0.2.0b10.js"
     assert manager.urls == {resource.url_path}
 
 
@@ -435,6 +435,10 @@ async def test_slow_device_handler_does_not_block_next_shed(hass):
         c._red_start -= 10
         await asyncio.wait_for(c.async_tick(), 2)
         await asyncio.wait_for(c.async_tick(), 2)
+        assert len(c.pending_commands) == 1
+        assert c.waiting_for_report
+        hass.states.async_set("sensor.house_power", "4500", {"unit_of_measurement": "W"})
+        await c.async_tick()
         assert len(c.pending_commands) == 2
     finally:
         release.set()
@@ -463,10 +467,16 @@ async def test_countdown_uses_later_gate_and_preserves_elapsed_time(hass, monkey
     monkeypatch.setattr(c, "_turn_off", confirm)
     timer = sensor.DisconnectionCountdownSensor(c)
     for now, expected in zip(range(0, 40, 5), (10, 5, 15, 10, 5, 15, 10, 5)):
+        if now <= 25:
+            hass.states.async_set("sensor.house_power", "4500", {"unit_of_measurement": "W"})
         await c.async_tick()
         assert timer.native_value == expected
     assert dispatched == [10, 25]
     now = 40
+    await c.async_tick()
+    assert timer.native_value == 0 and timer.extra_state_attributes["waiting_for_report"]
+    assert dispatched == [10, 25]
+    hass.states.async_set("sensor.house_power", "4500", {"unit_of_measurement": "W"})
     await c.async_tick()
     assert dispatched == [10, 25, 40]
 
@@ -579,3 +589,25 @@ async def test_export_omits_personal_data(hass):
     assert data["pending_commands"] == 1
     assert data["devices"][0]["pending"]
     c.pending_commands.clear()
+
+
+async def test_average_uses_distinct_reports_between_ticks(hass):
+    def report(value):
+        hass.states.async_set("sensor.house_power", str(value), {"unit_of_measurement": "W"})
+
+    report(1200)
+    entry = MockConfigEntry(domain=DOMAIN, data=dict(CONFIG))
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    c = entry.runtime_data
+    await c.async_tick()
+    for value in (1200, 1200, 4100):
+        report(value)
+    await hass.async_block_till_done()
+    for _ in range(3):
+        await c.async_tick()
+        assert c.average_power == 1925
+    report(4100)
+    await hass.async_block_till_done()
+    await c.async_tick()
+    assert c.average_power == 2650

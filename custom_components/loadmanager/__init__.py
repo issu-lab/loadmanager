@@ -55,7 +55,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: LoadManagerConfigEntry) 
 
     @callback
     def report(event):
-        controller.record_report(hass.states.get(controller.power_sensor))
+        state = event.data.get("new_state")
+        if state is not None:
+            controller.record_report(state, event.data.get("last_reported", state.last_updated))
 
     try:
         await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
