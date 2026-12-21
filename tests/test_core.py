@@ -210,6 +210,21 @@ class TestAggressiveMode(unittest.TestCase):
             loop_interval=loop, yellow_factor=1.10, red_factor=1.33, hysteresis=50.0,
         )
 
+    def test_strict_boundaries_preserve_fractional_watts(self):
+        for power, aggressive, yellow, red in (
+            (3000, True, 3150, 3450), (3000, False, 3300, 3990),
+            (3050, True, 3202.5, 3507.5), (3050, False, 3355, 4056.5),
+        ):
+            sm = self.make(contracted=power)
+            sm.set_aggressive(aggressive)
+            self.assertEqual((sm.yellow_threshold, sm.red_threshold), (yellow, red))
+            self.assertEqual(sm.determine_zone(yellow, yellow), core.ZONE_GREEN)
+            self.assertEqual(sm.determine_zone(yellow + .01, yellow + .01), core.ZONE_YELLOW)
+            self.assertEqual(sm.determine_zone(red, red), core.ZONE_YELLOW)
+            self.assertEqual(sm.determine_zone(red + .01, red), core.ZONE_RED)
+            self.assertEqual(sm.determine_zone(red - 49.99, red), core.ZONE_RED)
+            self.assertEqual(sm.determine_zone(red - 50, red), core.ZONE_YELLOW)
+
     def test_normal_defaults(self):
         sm = self.make()
         self.assertEqual(sm.mode, "normal")

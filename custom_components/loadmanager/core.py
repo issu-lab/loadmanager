@@ -11,6 +11,7 @@ a Home Assistant runtime. The Home Assistant glue lives in controller.py.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from decimal import Decimal
 from math import isfinite
 from typing import Any, Callable, Iterable
 
@@ -164,17 +165,22 @@ class StateManager:
         self._apply_thresholds()
 
     def _apply_thresholds(self) -> None:
+        yellow, red = self.base_yellow_factor, self.base_red_factor
         if self.aggressive:
-            self.yellow_threshold = self.contracted_power * min(self.base_yellow_factor, AGGRESSIVE_YELLOW_FACTOR)
-            self.red_threshold = self.contracted_power * min(self.base_red_factor, AGGRESSIVE_RED_FACTOR)
+            yellow = min(yellow, AGGRESSIVE_YELLOW_FACTOR)
+            red = min(red, AGGRESSIVE_RED_FACTOR)
             floor = max(1, self.loop_interval)
             self.timer_yellow_seconds = min(self.base_timer_yellow_seconds, max(floor, round(self.base_timer_yellow_seconds / AGGRESSIVE_TIMING_DIVISOR)))
             self.timer_red_seconds = min(self.base_timer_red_seconds, max(floor, round(self.base_timer_red_seconds / AGGRESSIVE_TIMING_DIVISOR)))
         else:
-            self.yellow_threshold = self.contracted_power * self.base_yellow_factor
-            self.red_threshold = self.contracted_power * self.base_red_factor
             self.timer_yellow_seconds = self.base_timer_yellow_seconds
             self.timer_red_seconds = self.base_timer_red_seconds
+
+        # Multiply the configured decimal values before converting to float.
+        # A reading at exactly 3000 × 1.15 W must not exceed the red threshold.
+        power = Decimal(str(self.contracted_power))
+        self.yellow_threshold = float(power * Decimal(str(yellow)))
+        self.red_threshold = float(power * Decimal(str(red)))
 
     def set_aggressive(self, aggressive: bool) -> None:
         """Toggle aggressive mode; restoration/safety params are untouched."""
