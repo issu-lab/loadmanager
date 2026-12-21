@@ -84,10 +84,11 @@ queue and can be shed again. The log distinguishes external activation from
 automatic restoration.
 
 **Advanced settings** include a maximum age for total power reports (60 seconds
-by default). Missing or stale power pauses switching. Optional frequent shedding
-protection suspends restoration of a single load for 60 minutes by default
+by default). Missing or stale power pauses switching. Frequent shedding protection
+is enabled by default and suspends restoration of a single load for 60 minutes
 when it is shed again after two automatic restorations in the last 30 minutes.
-Other eligible loads can still return. The duration is configurable.
+Other eligible loads can still return. You can change the duration or disable
+protection in Advanced settings. Upgrades keep an explicit opt-out.
 
 Pending commands survive restarts. An unconfirmed request blocks restoration.
 During sustained overload, loadManager can shed the next eligible load once

@@ -541,6 +541,15 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
         c.restores["switch.heater"] = [now - 100, now - 50]
         self.effect = self.confirm
         await c._switch_off_step()
+        self.assertAlmostEqual(c.suspended["switch.heater"] - now, 3600, delta=1)
+
+    async def test_explicit_opt_out_disables_cycle_protection(self):
+        c = self.controller
+        c.config["cycle_protection"] = False
+        now = adapter.time.time()
+        c.restores["switch.heater"] = [now - 100, now - 50]
+        self.effect = self.confirm
+        await c._switch_off_step()
         self.assertFalse(c.suspended)
 
     async def test_zero_delay_respects_pause_and_power_then_restores(self):

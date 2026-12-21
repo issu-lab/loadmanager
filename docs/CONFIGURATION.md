@@ -60,7 +60,7 @@ Initial-only essentials are `name`, `power_sensor`, `contracted_power`.
 | `exponential_pause_base` | `5` s | fixed initial pause, legacy key retained |
 | `loop_interval_seconds` | `5` s | evaluation interval |
 | `max_power_age` | `60` s | maximum age of total power reports, 15–3600 s |
-| `cycle_protection` | off | suspend individual loads after frequent restorations |
+| `cycle_protection` | on | suspend individual loads after frequent restorations |
 | `suspension_minutes` | `60` min | duration shown only when protection is enabled |
 | `notification_service` | none | optional `notify` target |
 | `startup_limit` | `4` cycles | stabilisation before acting (~20 s) |
@@ -77,7 +77,8 @@ Assistant's `last_reported`, including reports that repeat the same value.
 Choose an age longer than the sensor's usual reporting interval. Old hysteresis
 settings above the limit produce a warning and remain unchanged until edited.
 
-With frequent shedding protection enabled, the controller counts confirmed
+Entries without a saved preference use protection by default. An explicit
+disabled setting survives upgrades. With frequent shedding protection enabled, the controller counts confirmed
 automatic restorations separately for each load. If it sheds the same load
 again after two restorations in the preceding 30 minutes, it records the
 suspension, resets that counter and skips the load during LIFO restoration.

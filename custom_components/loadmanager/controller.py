@@ -28,7 +28,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.storage import Store
 
-from .const import STORAGE_KEY, STORAGE_VERSION
+from .const import DEFAULT_CYCLE_PROTECTION, DEFAULT_SUSPENSION_MINUTES, STORAGE_KEY, STORAGE_VERSION
 from .core import (
     CLIMATE_OFF,
     DEFAULT_CLIMATE_MODE,
@@ -188,7 +188,7 @@ class LoadManagerController:
         self.pending_commands = {cmd["entity_id"]: cmd for cmd in commands}
         if self.last_switchoff_time is not None:
             self._last_dispatch = monotonic() - max(0, time.time() - self.last_switchoff_time)
-        if self.config.get("cycle_protection"):
+        if self.config.get("cycle_protection", DEFAULT_CYCLE_PROTECTION):
             self.restores = data.get("restores", {})
             self.suspended = data.get("suspended", {})
         self._saved = deepcopy(data)
@@ -516,8 +516,8 @@ class LoadManagerController:
                 self.last_switchoff_time = now
             self.restore_logic.report_switch_off(device, now)
             event_type = "DISTACCO"
-            if self.config.get("cycle_protection") and len(self._recent(key, now)) >= 2:
-                minutes = self.config.get("suspension_minutes", 60)
+            if self.config.get("cycle_protection", DEFAULT_CYCLE_PROTECTION) and len(self._recent(key, now)) >= 2:
+                minutes = self.config.get("suspension_minutes", DEFAULT_SUSPENSION_MINUTES)
                 self.suspended[key] = now + minutes * 60
                 self.restores.pop(key, None)
                 pending["reason"] = "cycle_protection"
@@ -526,7 +526,7 @@ class LoadManagerController:
                 self.devices_switched_off.remove(device.entity_id)
             self.restore_logic.clear_device_history(device.entity_id)
             event_type = "RIACCENSIONE"
-            if self.config.get("cycle_protection"):
+            if self.config.get("cycle_protection", DEFAULT_CYCLE_PROTECTION):
                 self.restores[key] = (self._recent(key, now) + [now])[-2:]
         self.event_log.add(LoadManagerEvent(timestamp=now, type=event_type,
             device=device.name, priority=device.priority, power=pending["power"],

@@ -93,7 +93,7 @@ async def test_add_climate_mode_estimates_stays_draft_until_save(hass):
 
 async def test_advanced_keeps_loads_and_rejects_reversed_thresholds(hass):
     states(hass)
-    e = entry(hass, {"devices": [{**LOAD, "priority": 10}]})
+    e = entry(hass, {"devices": [{**LOAD, "priority": 10}], "cycle_protection": False})
     result = await hass.config_entries.options.async_init(e.entry_id)
     result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "advanced"})
     result = await hass.config_entries.options.async_configure(result["flow_id"],
@@ -101,6 +101,7 @@ async def test_advanced_keeps_loads_and_rejects_reversed_thresholds(hass):
     assert result["errors"] == {"base": "invalid_settings"}
     result = await hass.config_entries.options.async_configure(result["flow_id"], {"contracted_power": 4000})
     assert result["type"] == "create_entry"
+    assert e.options["cycle_protection"] is False
     assert e.options["devices"][0]["priority"] == 10
 
 
@@ -300,3 +301,17 @@ async def test_whole_durations_in_advanced_and_protection(hass):
     result = await options.async_configure(fid, {"suspension_minutes": 60})
     assert result["type"] == "create_entry"
     assert e.options["delay_restore_seconds"] == 90
+
+
+async def test_protection_enabled_by_default_with_one_hour(hass):
+    states(hass)
+    e = entry(hass)
+    options = hass.config_entries.options
+    fid = (await options.async_init(e.entry_id))["flow_id"]
+    await options.async_configure(fid, {"next_step_id": "advanced"})
+    result = await options.async_configure(fid, {})
+    assert result["step_id"] == "protection"
+    result = await options.async_configure(fid, {})
+    assert result["type"] == "create_entry"
+    assert e.options["cycle_protection"] is True
+    assert e.options["suspension_minutes"] == 60
