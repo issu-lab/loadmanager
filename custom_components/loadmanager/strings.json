@@ -84,7 +84,10 @@
           "red_factor": "Red factor",
           "hysteresis": "Hysteresis (up to 10% of contracted power)",
           "max_power_age": "Maximum power reading age",
-          "cycle_protection": "Frequent shedding protection"
+          "suspension_minutes": "Suspension after frequent shedding"
+        },
+        "data_description": {
+          "suspension_minutes": "Protection is always active. After two automatic restorations of one load in 30 minutes, the next disconnection suspends its restoration. Other loads remain managed."
         }
       },
       "devices": {
@@ -921,13 +924,6 @@
         "description": "**{load}** · Turn off Automatic load management first. Inspect the device and pending_command attribute. Acknowledging accepts the current entity state without sending or retrying any device command. An off load stays queued for a later controlled restoration.",
         "data": {
           "confirm": "I inspected the device and acknowledge its current state"
-        }
-      },
-      "protection": {
-        "title": "Frequent shedding protection",
-        "description": "After two automatic restorations of one load in 30 minutes, the next disconnection suspends its restoration. Other loads remain managed.",
-        "data": {
-          "suspension_minutes": "Suspension duration"
         }
       }
     },

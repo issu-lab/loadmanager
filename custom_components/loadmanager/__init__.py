@@ -71,18 +71,19 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Keep per-layer overrides and migrate minutes exactly once."""
     if entry.version > 3:
         return False
-    if entry.version == 3:
+    if entry.version == 3 and entry.minor_version >= 2:
         return True
 
     from .config_flow import ordered_loads
 
     data, options = dict(entry.data), dict(entry.options)
     for values in (data, options):
+        values.pop("cycle_protection", None)
         if entry.version == 1 and "devices" in values:
             values["devices"] = ordered_loads(values["devices"])
         if "delay_restore_minutes" in values:
             seconds = Decimal(str(values.pop("delay_restore_minutes"))) * 60
             # A legacy fractional second must never shorten a configured delay.
             values.setdefault("delay_restore_seconds", int(seconds.to_integral_value(rounding=ROUND_CEILING)))
-    hass.config_entries.async_update_entry(entry, data=data, options=options, version=3)
+    hass.config_entries.async_update_entry(entry, data=data, options=options, version=3, minor_version=2)
     return True

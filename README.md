@@ -85,10 +85,11 @@ automatic restoration.
 
 **Advanced settings** include a maximum age for total power reports (60 seconds
 by default). Missing or stale power pauses switching. Frequent shedding protection
-is enabled by default and suspends restoration of a single load for 60 minutes
+is always active and suspends restoration of a single load for 60 minutes
 when it is shed again after two automatic restorations in the last 30 minutes.
-Other eligible loads can still return. You can change the duration or disable
-protection in Advanced settings. Upgrades keep an explicit opt-out.
+Other eligible loads can still return. Only the suspension duration can be
+changed in Advanced settings (minimum one minute). Upgrades retain the duration
+and remove the old off switch.
 
 Pending commands survive restarts. An unconfirmed request blocks restoration.
 During sustained overload, loadManager can shed the next eligible load once

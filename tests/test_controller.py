@@ -485,7 +485,7 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_two_confirmed_restores_suspend_only_that_load(self):
         c = self.controller
-        c.config.update(cycle_protection=True, suspension_minutes=40)
+        c.config.update(cycle_protection=False, suspension_minutes=40)
         self.effect = self.confirm
         d = c.devices[0]
         for _ in range(2):
@@ -543,14 +543,14 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
         await c._switch_off_step()
         self.assertAlmostEqual(c.suspended["switch.heater"] - now, 3600, delta=1)
 
-    async def test_explicit_opt_out_disables_cycle_protection(self):
+    async def test_legacy_opt_out_and_zero_cannot_disable_protection(self):
         c = self.controller
-        c.config["cycle_protection"] = False
+        c.config.update(cycle_protection=False, suspension_minutes=0)
         now = adapter.time.time()
         c.restores["switch.heater"] = [now - 100, now - 50]
         self.effect = self.confirm
         await c._switch_off_step()
-        self.assertFalse(c.suspended)
+        self.assertAlmostEqual(c.suspended["switch.heater"] - now, 60, delta=1)
 
     async def test_zero_delay_respects_pause_and_power_then_restores(self):
         self.config.update(delay_restore_seconds=0)

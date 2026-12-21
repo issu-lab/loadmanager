@@ -4,7 +4,6 @@ from __future__ import annotations
 
 DOMAIN = "loadmanager"
 
-DEFAULT_CYCLE_PROTECTION = True
 DEFAULT_SUSPENSION_MINUTES = 60
 
 STORAGE_VERSION = 1

@@ -34,7 +34,6 @@ from .const import (
     CONF_TIMER_YELLOW_SECONDS,
     CONF_YELLOW_FACTOR,
     DEFAULTS,
-    DEFAULT_CYCLE_PROTECTION,
     DEFAULT_SUSPENSION_MINUTES,
     DOMAIN,
 )
@@ -75,7 +74,7 @@ def _number(min_value, step, unit=None, max_value=None):
 
 def _advanced_schema(current):
     power = current[CONF_CONTRACTED_POWER]
-    protected = current.get("cycle_protection", DEFAULT_CYCLE_PROTECTION)
+    minutes = current.get("suspension_minutes", DEFAULT_SUSPENSION_MINUTES)
     return vol.Schema({
         vol.Optional(CONF_POWER_SENSOR): _power_entity_selector(),
         vol.Optional(CONF_CONTRACTED_POWER, default=DEFAULTS[CONF_CONTRACTED_POWER]): _number(50, 50, "W"),
@@ -92,7 +91,7 @@ def _advanced_schema(current):
         vol.Optional(CONF_RED_FACTOR, default=DEFAULTS[CONF_RED_FACTOR]): _number(1, 0.01, None, 3),
         vol.Optional(CONF_HYSTERESIS, default=min(50, power / 10)): _number(0, 1, "W", power / 10),
         vol.Optional("max_power_age", default=60): _number(15, 1, "s", 3600),
-        vol.Optional("cycle_protection", default=protected): selector.BooleanSelector(),
+        vol.Required("suspension_minutes", default=minutes): _number(1, 1, "min"),
     })
 
 # Managed loads are collected initially and editable from the options menu.
@@ -195,6 +194,7 @@ class loadManagerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """Handle a config flow. Single instance."""
 
     VERSION = 3
+    MINOR_VERSION = 2
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None):
         # block a second instance
@@ -277,22 +277,10 @@ class loadManagerOptionsFlow(config_entries.OptionsFlow):
             if not errors:
                 options = {**self.config_entry.options, **user_input}
                 options[CONF_NOTIFICATION_SERVICE] = user_input.get(CONF_NOTIFICATION_SERVICE)
-                if options.get("cycle_protection"):
-                    self._advanced_options = options
-                    return await self.async_step_protection()
                 return self.async_create_entry(data=options)
             current = merged
         return self.async_show_form(step_id="advanced",
             data_schema=self.add_suggested_values_to_schema(_advanced_schema(current), current), errors=errors)
-
-    async def async_step_protection(self, user_input=None):
-        errors = _timer_errors(user_input or {})
-        if user_input is not None and not errors:
-            return self.async_create_entry(data={**self._advanced_options, **user_input})
-        minutes = self._current().get("suspension_minutes", DEFAULT_SUSPENSION_MINUTES)
-        return self.async_show_form(step_id="protection", errors=errors, data_schema=vol.Schema({
-            vol.Required("suspension_minutes", default=minutes): _number(1, 1, "min"),
-        }))
 
     def _draft_loads(self):
         if not hasattr(self, "_draft"):

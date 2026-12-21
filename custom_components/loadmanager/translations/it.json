@@ -84,7 +84,10 @@
           "red_factor": "Fattore soglia rossa",
           "hysteresis": "Isteresi (massimo 10% della potenza contrattuale)",
           "max_power_age": "Età massima della lettura di potenza",
-          "cycle_protection": "Protezione dai distacchi frequenti"
+          "suspension_minutes": "Sospensione per distacchi frequenti"
+        },
+        "data_description": {
+          "suspension_minutes": "Protezione sempre attiva. Dopo due ripristini automatici dello stesso carico in 30 minuti, al distacco successivo il ripristino viene sospeso. Gli altri carichi restano gestiti."
         }
       },
       "devices": {
@@ -921,13 +924,6 @@
         "description": "**{load}** · Disattiva prima la gestione automatica. Verifica fisicamente il dispositivo e il comando in attesa. La conferma accetta lo stato attuale senza inviare o ripetere comandi. Un carico spento rimane nella coda di ripristino.",
         "data": {
           "confirm": "Ho verificato fisicamente il dispositivo e confermo il suo stato"
-        }
-      },
-      "protection": {
-        "title": "Protezione dai distacchi frequenti",
-        "description": "Dopo due ripristini automatici dello stesso carico in 30 minuti, al distacco successivo il ripristino viene sospeso. Gli altri carichi restano gestiti.",
-        "data": {
-          "suspension_minutes": "Durata della sospensione"
         }
       }
     },

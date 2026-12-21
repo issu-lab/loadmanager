@@ -93,7 +93,7 @@ async def test_add_climate_mode_estimates_stays_draft_until_save(hass):
 
 async def test_advanced_keeps_loads_and_rejects_reversed_thresholds(hass):
     states(hass)
-    e = entry(hass, {"devices": [{**LOAD, "priority": 10}], "cycle_protection": False})
+    e = entry(hass, {"devices": [{**LOAD, "priority": 10}]})
     result = await hass.config_entries.options.async_init(e.entry_id)
     result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "advanced"})
     result = await hass.config_entries.options.async_configure(result["flow_id"],
@@ -101,7 +101,6 @@ async def test_advanced_keeps_loads_and_rejects_reversed_thresholds(hass):
     assert result["errors"] == {"base": "invalid_settings"}
     result = await hass.config_entries.options.async_configure(result["flow_id"], {"contracted_power": 4000})
     assert result["type"] == "create_entry"
-    assert e.options["cycle_protection"] is False
     assert e.options["devices"][0]["priority"] == 10
 
 
@@ -253,7 +252,7 @@ async def test_fractional_order_is_rejected_without_saving(hass):
     assert e.options['devices'][0]['priority'] == 5
 
 
-async def test_protection_duration_only_when_enabled(hass):
+async def test_duration_in_advanced_settings(hass):
     states(hass)
     e = entry(hass, {"devices": [LOAD]})
     options = hass.config_entries.options
@@ -263,9 +262,7 @@ async def test_protection_duration_only_when_enabled(hass):
     result = await options.async_configure(fid, {"contracted_power": 1000, "hysteresis": 120})
     assert result["errors"] == {"base": "invalid_hysteresis"}
     result = await options.async_configure(fid, {"contracted_power": 1000, "hysteresis": 100,
-                                                "cycle_protection": True, "max_power_age": 90})
-    assert result["step_id"] == "protection"
-    result = await options.async_configure(fid, {"suspension_minutes": 45})
+                                                "suspension_minutes": 45, "max_power_age": 90})
     assert result["type"] == "create_entry"
     assert e.options["suspension_minutes"] == 45 and e.options["max_power_age"] == 90
 
@@ -294,11 +291,9 @@ async def test_whole_durations_in_advanced_and_protection(hass):
             "loop_interval_seconds", "delay_between_switchoff", "exponential_pause_base", "max_power_age")
     result = await options.async_configure(fid, dict.fromkeys(keys, 19.5))
     assert result["errors"] == dict.fromkeys(keys, "whole_duration")
-    result = await options.async_configure(fid, {"delay_restore_seconds": 90, "cycle_protection": True})
-    assert result["step_id"] == "protection"
     result = await options.async_configure(fid, {"suspension_minutes": 1.5})
     assert result["errors"] == {"suspension_minutes": "whole_duration"}
-    result = await options.async_configure(fid, {"suspension_minutes": 60})
+    result = await options.async_configure(fid, {"delay_restore_seconds": 90, "suspension_minutes": 60})
     assert result["type"] == "create_entry"
     assert e.options["delay_restore_seconds"] == 90
 
@@ -308,10 +303,23 @@ async def test_protection_enabled_by_default_with_one_hour(hass):
     e = entry(hass)
     options = hass.config_entries.options
     fid = (await options.async_init(e.entry_id))["flow_id"]
-    await options.async_configure(fid, {"next_step_id": "advanced"})
-    result = await options.async_configure(fid, {})
-    assert result["step_id"] == "protection"
+    form = await options.async_configure(fid, {"next_step_id": "advanced"})
+    assert "cycle_protection" not in form["data_schema"].schema
+    assert "suspension_minutes" in form["data_schema"].schema
     result = await options.async_configure(fid, {})
     assert result["type"] == "create_entry"
-    assert e.options["cycle_protection"] is True
+    assert "cycle_protection" not in e.options
     assert e.options["suspension_minutes"] == 60
+
+
+async def test_upgrade_removes_disabled_flag_and_preserves_duration(hass):
+    states(hass)
+    e = MockConfigEntry(domain=DOMAIN, version=3, minor_version=1,
+                        data={**CONFIG, "cycle_protection": False},
+                        options={"cycle_protection": False, "suspension_minutes": 45})
+    e.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(e.entry_id)
+    assert e.minor_version == 2
+    assert "cycle_protection" not in e.data
+    assert e.options == {"suspension_minutes": 45}
+    assert "cycle_protection" not in e.runtime_data.config
