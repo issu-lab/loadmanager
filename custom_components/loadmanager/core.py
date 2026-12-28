@@ -10,6 +10,7 @@ a Home Assistant runtime. The Home Assistant glue lives in controller.py.
 
 from __future__ import annotations
 
+from collections import deque
 from dataclasses import dataclass, field
 from decimal import Decimal
 from math import isfinite
@@ -40,7 +41,8 @@ DEFAULT_DELAY_BETWEEN_SWITCHOFF = 5  # seconds
 DEFAULT_DELAY_RESTORE_SECONDS = 60
 DEFAULT_EXPONENTIAL_PAUSE_BASE = 5  # seconds
 DEFAULT_LOOP_INTERVAL_SECONDS = 5
-DEFAULT_HISTORY_SIZE = 4  # ~20 s at 5 s loop
+AVERAGE_WINDOW_SECONDS = 20
+RESTORE_RESERVE_W = 50
 DEFAULT_STARTUP_LIMIT = 4  # ~20 s stabilisation
 
 # --- Device model ----------------------------------------------------------
@@ -112,24 +114,42 @@ def normalize_power(reading: float | None) -> float | None:
 
 
 class PowerMonitor:
-    """Moving average over valid, non-negative samples."""
+    """Time-weighted power with each reading held until its successor."""
 
-    def __init__(self, history_size: int = DEFAULT_HISTORY_SIZE) -> None:
-        self.history_size = history_size
-        self.power_history: list[float] = []
+    def __init__(self) -> None:
+        self._samples: deque[tuple[float, float]] = deque()
 
-    def add_to_history(self, normalized_value: float) -> None:
-        self.power_history.append(normalized_value)
-        if len(self.power_history) > self.history_size:
-            self.power_history.pop(0)
+    def _trim(self, now: float) -> None:
+        # Keep the reading in force at the left edge, even if it is older.
+        cutoff = now - AVERAGE_WINDOW_SECONDS
+        while len(self._samples) > 1 and self._samples[1][0] <= cutoff:
+            self._samples.popleft()
 
-    def average(self) -> float | None:
-        if not self.power_history:
+    def add_to_history(self, watts: float, stamp: float) -> None:
+        if self._samples and stamp <= self._samples[-1][0]:
+            return
+        self._trim(stamp)
+        self._samples.append((stamp, watts))
+
+    def average(self, now: float) -> float | None:
+        if not self._samples:
             return None
-        return sum(self.power_history) / len(self.power_history)
+        self._trim(now)
+        start = max(now - AVERAGE_WINDOW_SECONDS, self._samples[0][0])
+        if now <= start:
+            return self._samples[0][1]
+        end = now
+        energy = 0.0
+        for stamp, watts in reversed(self._samples):
+            if stamp >= end:
+                continue
+            left = max(start, stamp)
+            energy += watts * (end - left)
+            end = left
+        return energy / (now - start)
 
     def clear(self) -> None:
-        self.power_history.clear()
+        self._samples.clear()
 
 
 # --- Zone selection --------------------------------------------------------
@@ -267,6 +287,10 @@ class RestoreLogic:
         # entity_id -> timestamp when all conditions first became satisfied
         self.ready_since: dict[str, float] = {}
 
+    def available_power(self, current_power: float) -> float:
+        """Budget for the next load, including the fixed reserve."""
+        return self.contracted_power - RESTORE_RESERVE_W - current_power
+
     def is_safe_to_restore(self, device: Device, current_power: float, device_power: float, now: float, elapsed_clock: float | None = None) -> bool:
         entity_id = device.entity_id
 
@@ -277,7 +301,7 @@ class RestoreLogic:
                 return False
 
         # 2. Power available?
-        available_power = self.contracted_power - current_power
+        available_power = self.available_power(current_power)
         if device_power > available_power:
             self.ready_since.pop(entity_id, None)
             return False

@@ -317,7 +317,16 @@ async def test_card_data_reload_and_margins(hass):
     c.average_power = 2000
     c.devices_switched_off.append("switch.heater")
     attrs = RestorationStatusSensor(c).extra_state_attributes
-    assert (attrs["expected_w"], attrs["available_w"], attrs["missing_w"]) == (1200, 900, 300)
+    assert (attrs["expected_w"], attrs["available_w"], attrs["missing_w"]) == (1200, 850, 350)
+    c.normalized_power = 1500
+    c.average_power = 1750.01
+    status = RestorationStatusSensor(c)
+    assert status.native_value == "waiting_power"
+    assert status.extra_state_attributes["missing_w"] == 1
+    c.average_power = 1750
+    assert status.native_value == "checking"
+    assert status.extra_state_attributes["missing_w"] is None
+    c.normalized_power = 2100
     c.devices_switched_off.clear()
     c.average_power = 3500
     c._notify_entities()
@@ -591,7 +600,10 @@ async def test_export_omits_personal_data(hass):
     c.pending_commands.clear()
 
 
-async def test_average_uses_distinct_reports_between_ticks(hass):
+async def test_average_uses_distinct_reports_between_ticks(hass, monkeypatch):
+    from types import SimpleNamespace
+    from custom_components.loadmanager import controller
+
     def report(value):
         hass.states.async_set("sensor.house_power", str(value), {"unit_of_measurement": "W"})
 
@@ -601,13 +613,16 @@ async def test_average_uses_distinct_reports_between_ticks(hass):
     assert await hass.config_entries.async_setup(entry.entry_id)
     c = entry.runtime_data
     await c.async_tick()
-    for value in (1200, 1200, 4100):
-        report(value)
-    await hass.async_block_till_done()
-    for _ in range(3):
-        await c.async_tick()
-        assert c.average_power == 1925
+    report(1200)
     report(4100)
     await hass.async_block_till_done()
-    await c.async_tick()
-    assert c.average_power == 2650
+    stamp = hass.states.get("sensor.house_power").last_reported.timestamp()
+    assert c._reports[-1] == stamp
+    assert len(c._reports) == 3
+    for elapsed in (5, 10, 20):
+        monkeypatch.setattr(controller, "time", SimpleNamespace(time=lambda: stamp + elapsed))
+        await c.async_tick()
+        duration = min(20, stamp + elapsed - c._reports[0])
+        assert c.average_power == pytest.approx(1200 + 2900 * elapsed / duration)
+        assert len(c._reports) == 3
+    assert c.average_power == 4100

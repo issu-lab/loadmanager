@@ -489,12 +489,15 @@ class LoadManagerController:
             self._reports.append(stamp)
         if stamp == self._history_stamp:
             return
+        limit = self.config.get("max_power_age", 60)
+        if self._history_stamp is not None and stamp - self._history_stamp > limit:
+            self.power_monitor.clear()
         self._history_stamp = stamp
         watts = self._watts(state)
-        if watts is None or time.time() - stamp > self.config.get("max_power_age", 60):
+        if watts is None or time.time() - stamp > limit:
             self.power_monitor.clear()
         else:
-            self.power_monitor.add_to_history(normalize_power(watts) or 0.0)
+            self.power_monitor.add_to_history(normalize_power(watts) or 0.0, stamp)
 
     def _diagnose_power(self, source, value, now):
         self._sample_stamp = source.last_reported.timestamp() if source else None
@@ -502,7 +505,7 @@ class LoadManagerController:
         limit = self.config.get("max_power_age", 60)
         self.report_age = max(0, time.time() - source.last_reported.timestamp()) if source else None
         reports = self._reports
-        self.report_interval, self.late_percent, self.irregular_reports = cadence(reports)
+        self.report_interval, self.late_percent, self.irregular_reports = cadence(reports, self.loop_interval)
         stale = self.report_age is not None and self.report_age > limit
         self.power_error = value is None or stale
         if not self.power_error:
@@ -565,7 +568,7 @@ class LoadManagerController:
         norm_p = normalize_power(real_p) or 0.0
         self.real_power = real_p
         self.normalized_power = norm_p
-        avg_p = self.power_monitor.average()
+        avg_p = self.power_monitor.average(time.time())
         if avg_p is None:  # cannot happen after add_to_history, kept for safety
             avg_p = norm_p
         self.average_power = avg_p

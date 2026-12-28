@@ -292,7 +292,7 @@ class RestorationStatusSensor(LoadManagerEntity, SensorEntity):
         expected = available = missing = None
         if device and phase in ("checking", "waiting_power", "countdown", "backoff"):
             expected = c.device_power(device)  # load confirmed off, read only
-            available = c.contracted_power - max(c.average_power, c.normalized_power)
+            available = c.restore_logic.available_power(max(c.average_power, c.normalized_power))
             if phase == "waiting_power" and c.zone == "green" and expected > available:
                 missing = math.ceil(expected - available)
         return {"entity_id": entity_id, "device": device.name if device else None,

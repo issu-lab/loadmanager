@@ -44,7 +44,7 @@ def restoration_progress(c) -> RestorationProgress:
         remaining = logic.exponential_pause_base - (now - float(last_off["timestamp"]))
         if remaining > 0:
             return RestorationProgress("backoff", math.ceil(remaining), entity_id)
-    if max(c.average_power, c.normalized_power) + power > logic.contracted_power:
+    if power > logic.available_power(max(c.average_power, c.normalized_power)):
         return RestorationProgress("waiting_power", 0, entity_id)
     ready = logic.ready_since.get(entity_id)
     if ready is None:

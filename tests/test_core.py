@@ -32,15 +32,28 @@ class TestParsePower(unittest.TestCase):
 
 
 class TestPowerMonitor(unittest.TestCase):
-    def test_moving_average_window(self):
-        pm = core.PowerMonitor(history_size=4)
-        for v in [100, 200, 300, 400, 500]:
-            pm.add_to_history(float(v))
-        self.assertEqual(pm.power_history, [200.0, 300.0, 400.0, 500.0])
-        self.assertAlmostEqual(pm.average(), 350.0)
+    def test_time_weighted_window(self):
+        pm = core.PowerMonitor()
+        self.assertIsNone(pm.average(0))
+        pm.add_to_history(1000, 0)
+        self.assertEqual(pm.average(0), 1000)
+        pm.add_to_history(4000, 15)
+        self.assertEqual(pm.average(15), 1000)
+        self.assertEqual(pm.average(20), 1750)
+        self.assertEqual(pm.average(25), 2500)
+        self.assertEqual(pm.average(35), 4000)
+        pm.clear()
+        self.assertIsNone(pm.average(36))
 
-    def test_average_empty(self):
-        self.assertIsNone(core.PowerMonitor().average())
+    def test_bursts_and_partial_window(self):
+        pm = core.PowerMonitor()
+        pm.add_to_history(0, 10)
+        pm.add_to_history(2000, 12)
+        pm.add_to_history(5000, 12)
+        for i in range(1, 100):
+            pm.add_to_history(2000, 12 + i / 1000)
+        self.assertAlmostEqual(pm.average(14), 1000)
+        self.assertAlmostEqual(pm.average(30), 1800)
 
 
 class TestStateManager(unittest.TestCase):
@@ -120,6 +133,17 @@ class TestSwitchOff(unittest.TestCase):
 
 
 class TestRestoreLogic(unittest.TestCase):
+    def test_reserve_boundary_and_continuous_delay(self):
+        for contract in (3000, 6000):
+            logic = core.RestoreLogic(contracted_power=contract, delay_restore_seconds=60)
+            dev = make_device(estimated_power=1200)
+            limit = contract - 50 - 1200
+            self.assertFalse(logic.is_safe_to_restore(dev, limit, 1200, 0))
+            self.assertFalse(logic.is_safe_to_restore(dev, limit + 0.01, 1200, 60))
+            self.assertFalse(logic.ready_since)
+            self.assertFalse(logic.is_safe_to_restore(dev, limit, 1200, 61))
+            self.assertTrue(logic.is_safe_to_restore(dev, limit, 1200, 121))
+
     def test_fixed_pause_even_after_repeated_shedding(self):
         rl = core.RestoreLogic(exponential_pause_base=5)
         dev = make_device(estimated_power=1000)

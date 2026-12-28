@@ -30,7 +30,7 @@ try {
   ];
   set("managed_loads","2",{loads});
   set("disconnection_countdown","0");
-  set("restoration_status","waiting_power",{entity_id:"switch.a",expected_w:1200,available_w:900,missing_w:300});
+  set("restoration_status","waiting_power",{entity_id:"switch.a",expected_w:1200,available_w:850,missing_w:350});
   set("last_event","shed",{events:Array.from({length:20},(_,i)=>({
     timestamp:1700000000-i*60,device:"Boiler",priority:1,power:1200,reason:"yellow_threshold",type:"DISTACCO"
   }))});
@@ -79,12 +79,13 @@ try {
   card.setConfig({});
   states["sensor.renamed_zone"]=normalZone;
   delete loads[0].suspended_seconds;
-  set("restoration_status","waiting_power",{entity_id:"switch.a",expected_w:1200,available_w:900,missing_w:300});
+  set("restoration_status","waiting_power",{entity_id:"switch.a",expected_w:1200,available_w:850,missing_w:350});
   card.hass=hass();
   check(el(".watts").textContent==="2.100 W","Power conversion");
   check(el(".load").innerText.includes("Boiler <x>")&&!el("x"),"Escaped name");
-  check(el(".phase").innerText.includes("300 W"),"Restore budget");
+  check(el(".phase").innerText.includes("350 W"),"Restore budget");
   el(".phase summary").click();
+  check(el(".phase").innerText.includes("850 W"),"Available after reserve");
   for(const width of [320,390,736]){
     card.style.width=width+"px";
     const edges=[...card.shadowRoot.querySelectorAll(".phase b")].map(b=>b.getBoundingClientRect().right);
@@ -127,7 +128,7 @@ try {
   card.setConfig({compact:true,action:"navigate",path:"https://example.invalid"});
   click("open");check(el("ha-card").innerText.includes("percorso"),"External path rejected");
   card.setConfig({show_loads:false});
-  check(!el(".load") && el(".notice").innerText.includes("300 W"),"Hidden section");
+  check(!el(".load") && el(".notice").innerText.includes("350 W"),"Hidden section");
   card.setConfig({});
   set("zone","yellow",{yellow_threshold:3300,red_threshold:3990});
   set("disconnection_countdown","0",{entity_id:"switch.b",waiting_for_report:true});

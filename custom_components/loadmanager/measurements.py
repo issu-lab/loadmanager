@@ -5,13 +5,14 @@ from itertools import pairwise
 from statistics import median
 
 
-def cadence(reports):
+def cadence(reports, loop_interval):
     """Wait for ten intervals before evaluating the 20% late-report threshold."""
     if len(reports) < 11:
         return None, None, False
     intervals = [b - a for a, b in pairwise(reports)]
     typical = median(intervals)
-    late = sum(delta > 2 * typical for delta in intervals)
+    deadline = 2 * max(typical, loop_interval)
+    late = sum(delta > deadline for delta in intervals)
     return typical, round(100 * late / len(intervals), 1), late * 5 >= len(intervals)
 
 

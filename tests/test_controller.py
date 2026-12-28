@@ -580,12 +580,16 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
         c = self.controller
         c.delay_between_switchoff = 15
         c._last_dispatch = 0
-        with patch.object(adapter, "monotonic", return_value=0) as clock:
-            for t, watts in ((0, 4100), (5, 4100), (10, 4100), (12, 0), (15, 4100), (20, 4100)):
+        with patch.object(adapter, "monotonic", return_value=0) as clock, patch.object(
+            adapter, "time", SimpleNamespace(time=lambda: 10000 + clock.return_value)
+        ):
+            for t, watts in ((-8, 0), (0, 4100), (5, 4100), (10, 4100), (12, 0), (15, 4100), (20, 4100)):
                 clock.return_value = t
                 self.power(watts)
+                self.states["sensor.total"].last_reported = datetime.fromtimestamp(10000 + t)
                 await c.async_tick()
                 if t == 12:
+                    self.assertEqual(c.average_power, 2460)
                     self.assertEqual(c.zone, "green")
                 self.assertFalse(self.calls)
             clock.return_value = 25
@@ -825,6 +829,13 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
         self.power(4400)
         await other.async_tick()
         self.assertEqual(len(self.calls), 1)
+
+    def test_burst_cadence_respects_configured_loop_interval(self):
+        reports = [1700000000.0]
+        for gap in (0.005, 2, 0.005, 6, 0.005, 7, 0.005, 10, 0.005, 0.005):
+            reports.append(reports[-1] + gap)
+        self.assertEqual(adapter.cadence(reports, 5)[1:], (0, False))
+        self.assertEqual(adapter.cadence(reports, 2)[1:], (30, True))
 
     async def test_single_gap_does_not_trigger_irregular_warning(self):
         c = self.controller
