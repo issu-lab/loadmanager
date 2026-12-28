@@ -364,7 +364,7 @@ async def test_frontend_module_survives_entry_reload(hass, monkeypatch):
     resource, = http.async_register_static_paths.await_args.args[0]
     assert Path(resource.path).name == "loadmanager-card.js"
     assert Path(resource.path).is_file()
-    assert resource.url_path == "/loadmanager/loadmanager-card-0.2.0b10.js"
+    assert resource.url_path == "/loadmanager/loadmanager-card-0.2.0b11.js"
     assert manager.urls == {resource.url_path}
 
 

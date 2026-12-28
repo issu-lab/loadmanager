@@ -71,9 +71,13 @@ order and pending command checks still apply.
 Threshold and final restoration timers use elapsed time from the first qualifying
 sample. Switching can occur on the first evaluation at or after the deadline.
 Gaps longer than two evaluation intervals reset timing and stabilization.
-The moving average covers the four most recent valid, distinct meter reports,
-including reports received between evaluations. Identical wattages at different
-timestamps count separately. Polling the same timestamp never adds a sample. The maximum report age uses Home
+The moving average weights each valid normalized reading by its duration
+within the last 20 seconds, including reports between controller evaluations.
+The last value holds until the next report or the current evaluation.
+For example, 15 seconds at 1000 W and 5 seconds at 4000 W give 1750 W.
+During warm-up only elapsed history is used. The first reading supplies the
+initial value. The window stays in RAM and resets on invalid or stale power.
+The maximum report age uses Home
 Assistant's `last_reported`, including reports that repeat the same value.
 Choose an age longer than the sensor's usual reporting interval. Old hysteresis
 settings outside the allowed range reset to the smaller of 50 W and 10%
@@ -90,7 +94,9 @@ intervals, `report_interval_s` is the median interval. The deadline is the
 shorter of the effective red timer and maximum report age. A median above
 the deadline sets `slow_reports` for diagnostics only. A steady slow cadence
 alone leaves `power_reliable` true and raises no notification or card warning.
-`late_reports_pct` counts intervals longer than twice the median as a percentage.
+`late_reports_pct` is the percentage of intervals exceeding both twice the
+median and twice the configured control interval. With a 5-second loop the
+minimum deadline is 10 seconds, even for meters reporting in bursts.
 At 20% or more, `irregular_reports` triggers a warning during active management
 with valid power. Cadence never changes switching timers. Repeated identical reports count as
 fresh, so cadence cannot prove meter accuracy.
@@ -167,7 +173,9 @@ peaks** and is **not certified protection**.
 - Each cycle checks the whole queue for external activation in any zone.
   Active loads leave the queue with an `external` event and can be shed again.
 - Shed-then-restore is **LIFO**; restore requires a fixed pause + available
-  power ≥ expected load power + final delay. Present power is the maximum of
+  power ≥ expected load power + final delay. Available power is contracted
+  power minus a fixed 50 W reserve and present consumption. The reserve applies
+  in both modes. Losing it resets the final delay. Present power is the maximum of
   instantaneous consumption and moving average. Expected load power is the
   maximum of the configured estimate, latest positive reading and the peak
   confirmed over 30 running minutes. The peak uses the lower of adjacent
@@ -328,8 +336,8 @@ power produces an unknown reading rather than zero.
 The disconnection countdown identifies a candidate with `entity_id` and
 `device`. The restoration status reports `expected_w`, `available_w` and
 `missing_w` for the next eligible load. For example, with 3000 W contracted,
-2100 W instantaneous and 2000 W smoothed, 900 W remain for restoration.
-A 1200 W load needs another 300 W. The card shows the deficit when power is
+2100 W instantaneous and 2000 W smoothed, 850 W remain for restoration after the 50 W reserve.
+A 1200 W load needs another 350 W. The card shows the deficit when power is
 the blocking condition. The initial pause and the final delay are distinct phases.
 
 The log stores up to 20 confirmed interventions, newest first. The card shows
