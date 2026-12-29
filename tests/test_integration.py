@@ -562,6 +562,8 @@ async def test_listener_lifetime_on_rename_disable_and_unload(hass):
     await hass.async_block_till_done()
     c = entry.runtime_data
     registry = er.async_get(hass)
+    zone_id = registry.async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_zone")
+    assert hass.states.get(zone_id).attributes["integration_version"] == "0.2.0b11"
     initial = len(c._update_listeners)
     for domain, key in (("sensor", "zone"), ("event", "events")):
         entity = registry.async_get_entity_id(domain, DOMAIN, f"{entry.entry_id}_{key}")

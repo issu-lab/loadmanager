@@ -63,8 +63,18 @@ ha-icon{color:var(--accent);--mdc-icon-size:20px;flex:none}
 section,details+details,.load+.load{border-top:1px solid var(--line)}
 section>button{font-weight:500;font-size:15px;padding:12px 0}
 section>button ha-icon:last-child{color:var(--secondary)}
-.load{display:grid;grid-template-columns:16px minmax(0,1fr) auto;gap:5px 8px;padding:10px 0;font-size:13px}
-.load>.status{text-align:right;max-width:98px;font-size:12px;font-weight:500}
+.metrics>button{flex-direction:column;align-items:flex-start;gap:0;padding:0}
+.metrics>button:last-child{align-items:flex-end;text-align:right}
+.metrics>button small{font-size:clamp(12px,3.3vw,12.5px);overflow-wrap:normal}
+.explanation{padding-top:8px}
+footer{text-align:center;color:var(--secondary);font-size:11px;padding:4px 0 12px}
+.badge{position:relative;width:32px;height:32px;display:grid;place-items:center;background:var(--line);border-radius:50%}
+.badge b{position:absolute;bottom:-4px;right:-5px;color:var(--surface);background:var(--primary-text-color);border-radius:14px;min-width:17px;text-align:center;font-size:11px;padding:1px 3px}
+.load details.readings,.load .reading{grid-column:2/-1}
+.readings summary{padding:0;min-height:44px}
+.readings[open] summary ha-icon{transform:rotate(180deg)}
+.load{display:grid;grid-template-columns:38px minmax(0,1fr) auto;gap:5px 8px;padding:10px 0;font-size:13px}
+.load .status{text-align:right;max-width:98px;font-size:12px;font-weight:500}
 .load.shed{background:color-mix(in srgb,var(--bad) 10%,var(--surface));border-radius:11px;padding:11px 9px;margin:2px -5px 9px;border:0}
 .shed+.load{border-top:0}.phase{grid-column:2/-1;font-size:12.5px}
 .phase summary,.phase .row{padding:3px 16px 3px 0;display:grid;grid-template-columns:1fr max-content;gap:6px}
@@ -89,7 +99,7 @@ function summaryHeight(height) {
   return Number.isFinite(height) ? Math.min(200, Math.max(80, Math.round(height))) : 90;
 }
 
-function meter(data, t, w, summary = null) {
+function meter(data, t, w, summary = null, help = null) {
   const p = watts(data.real_power), avg = watts(data.average_power), margin = watts(data.available_margin);
   const {yellow_threshold:y, red_threshold:r} = data.zone.attributes;
   const overload = data.zone.state === "red" && margin > 0;
@@ -98,10 +108,22 @@ function meter(data, t, w, summary = null) {
     <div class="bar" style="--y:${100*y/scale}%;--r:${100*r/scale}%">
       ${Number.isFinite(p) ? `<i style="left:${Math.min(99,100*Math.max(0,p)/scale)}%"></i>` : ""}
     </div>` : "";
-  const metrics = `<div class="metrics"><div><small>${summary ? t("Stima disponibile","Est. available") : t("Stima potenza disponibile","Estimated available power")}</small>
-    <b class="${overload ? "negative" : margin > 0 ? "positive" : margin < 0 ? "negative" : ""}">${overload ? t("Sovraccarico","Overload") : w(margin)}</b></div>
-    <div><small>${t("Potenza stabilizzata","Smoothed power")}</small>
-    <b class="${avg > y ? "yellow" : ""}">${w(avg)}</b></div></div>`;
+  const metric = (key,label,value,tone) => {
+    const content = `<small>${label}</small><b class="${tone}">${value}</b>`;
+    return summary ? `<div>${content}</div>` :
+      `<button data-action="${key}" aria-expanded="${help===key}">${content}</button>`;
+  };
+  const metrics = `<div class="metrics">
+    ${metric("margin",summary ? t("Stima disponibile","Est. available") : t("Margine disponibile","Available margin"),
+      overload ? t("Sovraccarico","Overload") : w(margin),overload || margin < 0 ? "negative" : margin > 0 ? "positive" : "")}
+    ${metric("average",t(summary ? "Potenza stabilizzata" : "Consumo stabilizzato","Smoothed power"),w(avg),avg > y ? "yellow" : "")}
+  </div>`;
+  const explanation = help === "margin" ?
+    t("È la distanza dalla soglia gialla attiva. Per il ripristino si usa un limite diverso.",
+      "Power remaining before the active yellow threshold. Restoration uses a different limit.") +
+    ([y,avg,margin].every(Number.isFinite) && !overload ? ` ${w(y)} − ${w(avg)} = ${w(margin)}` : "") :
+    help === "average" ? t("È il consumo medio degli ultimi 20 secondi. Ogni lettura pesa in base alla sua durata, così i picchi brevi incidono meno.",
+      "Average power over the last 20 seconds. Each reading is weighted by its duration, so brief spikes have less impact.") : "";
   if (summary) {
     return `<ha-card class="power-summary" style="--summary-height:${summaryHeight(summary.height)}px">
       <button data-action="open">
@@ -113,7 +135,7 @@ function meter(data, t, w, summary = null) {
   return `<div class="meter"><small>${t("Potenza istantanea","Instantaneous power")}</small>
     <div class="watts">${w(p)}</div>${bar}
     <div class="row"><small>${t("Gialla","Yellow")} · ${w(y)}</small><small>${t("Rossa","Red")} · ${w(r)}</small></div>
-    ${metrics}</div>`;
+    ${metrics}${explanation ? `<small class="explanation">${explanation}</small>` : ""}</div>`;
 }
 
 function duration(seconds) {
@@ -170,7 +192,7 @@ function progress(data, t, w) {
   return result;
 }
 
-function loadRow(d, phase, t, w, expanded) {
+function loadRow(d, phase, t, w, expanded, entityIcon) {
   const shed = d.shed_by_loadmanager;
   const on = d.state === "on", lost = d.state === "unavailable";
   let state = lost ? t("Non disponibile","Unavailable") : on ? t("Acceso","On") : t("Spento","Off");
@@ -182,15 +204,23 @@ function loadRow(d, phase, t, w, expanded) {
     else if (on && Number.isFinite(d.measured_w)) detail = w(d.measured_w);
     else if (on && d.estimated_w > 0) detail = t("Stima ","Estimate ") + w(d.estimated_w);
   }
-  if (expanded && d.power_sensor) {
-    detail = [[t("Stima","Estimate"),d.estimated_w],[t("Ultima positiva","Last positive"),d.last_positive_w],
-      [t("Picco 30 min","30 min peak"),d.recent_peak_w],[t("Previsti","Expected"),d.power_w]]
-      .filter(([,v])=>v>0).map(([label,v])=>label+" "+w(v)).join(" · ");
+  const readings = [[t("Stima","Estimate"),d.estimated_w],[t("Ultima positiva","Last positive"),d.last_positive_w],
+    [t("Picco 30 min","30 min peak"),d.recent_peak_w]].filter(([,v])=>v>0)
+    .map(([label,v])=>label+" "+w(v));
+  if (expanded && d.power_w > 0 && !phase?.details) {
+    if (on && Number.isFinite(d.measured_w)) readings.unshift(t("Misurati ","Measured ")+w(d.measured_w));
+    detail = t("Previsti ","Expected ") + w(d.power_w);
   }
   if (d.measurement_stale) detail = [detail,t("Lettura non aggiornata","Stale reading")].filter(Boolean).join(" · ");
   const tone = shed ? "red" : lost ? "yellow" : on && d.enabled ? "green" : "";
-  return `<div class="load ${shed ? "shed" : ""}"><small>${Number(d.priority)}</small>
-    <span>${escapeText(d.name)}<small>${detail}</small></span><span class="status ${tone}">${state}</span>
+  const fallback = d.entity_id?.startsWith("climate.") ? "mdi:thermostat" : "mdi:power-plug";
+  const label = `<span class="grow">${escapeText(d.name)}<small>${detail}</small></span><span class="status ${tone}">${state}</span>`;
+  const row = expanded && readings.length ?
+    `<details class="readings" data-key="load-${escapeText(d.entity_id)}"><summary>${label}${icon("chevron-down")}</summary>
+      <small>${readings.join(" · ")}</small></details>` : `<div class="reading row">${label}</div>`;
+  return `<div class="load ${shed ? "shed" : ""}">
+    <span class="badge"><ha-icon aria-hidden="true" icon="${escapeText(entityIcon || fallback)}"></ha-icon>
+    <b aria-label="${t("Priorità","Priority")} ${Number(d.priority)}">${Number(d.priority)}</b></span>${row}
     ${phase?.details || (phase ? `<b class="phase yellow">${phase.text}</b>` : "")}</div>`;
 }
 
@@ -273,6 +303,7 @@ class LoadManagerCard extends HTMLElement {
     this.expanded = this.confirming = false;
     this.popup.close();
     this.open.clear();
+    this.help = null;
     this.render();
   }
   connectedCallback() {
@@ -307,7 +338,9 @@ class LoadManagerCard extends HTMLElement {
     if (changed) this.render();
   }
   act(action, behavior = this.config.action) {
-    if (action === "open") {
+    if (action === "margin" || action === "average") {
+      this.help = this.help === action ? null : action;
+    } else if (action === "open") {
       this.pathError = false;
       if (behavior === "navigate") {
         const path = this.config.path;
@@ -387,7 +420,8 @@ class LoadManagerCard extends HTMLElement {
         <span class="grow">${names[key]}<small>${info}</small></span>${icon(expanded?"chevron-up":"chevron-down")}</button>${content}</section>`;
     };
     const rows = loads.filter(d => this.open.has("loads") || d.shed_by_loadmanager || phases.has(d.entity_id))
-      .map(d => loadRow(d,phases.get(d.entity_id),t,w,this.open.has("loads"))).join("");
+      .map(d => loadRow(d,phases.get(d.entity_id),t,w,this.open.has("loads"),
+        this.h.entities?.[d.entity_id]?.icon || this.h.states[d.entity_id]?.attributes?.icon)).join("");
     const mode = e => e?.state === "on" ? t("attiva","on") : e?.state === "off" ? t("disattivata","off") : "—";
     const modes = t("Automatica ","Automatic ")+mode(data.automation)+t(" · Aggressiva "," · Aggressive ")+mode(data.aggressive);
     const events = valid(data.last_event) ? data.last_event.attributes.events || [] : [];
@@ -398,11 +432,13 @@ class LoadManagerCard extends HTMLElement {
       expanded ? "" : log;
     const more = events.length > 5 ? `<button class="link" data-action="more">${all ?
       t("Mostra solo gli ultimi 5","Show latest 5") : t("Mostra altri ","Show more · ")+(events.length-5)}</button>` : "";
-    return `<ha-card><div class="row head">${head}</div>${meter(data,t,w)}
+    const version = data.zone.attributes.integration_version;
+    return `<ha-card><div class="row head">${head}</div>${meter(data,t,w,null,this.help)}
       ${warning ? `<div class="notice" role="status">${warning}</div>` : ""}
       ${section("loads","format-list-numbered",summary,rows)}
       ${section("controls","tune",modes,this.open.has("controls") ? this.controls(t) : "")}
-      ${section("history","history",latest,expanded ? log+more : "")}</ha-card>`;
+      ${section("history","history",latest,expanded ? log+more : "")}
+      ${version ? `<footer>loadManager v${escapeText(version)}</footer>` : ""}</ha-card>`;
   }
 
   render() {
@@ -443,7 +479,7 @@ class LoadManagerCard extends HTMLElement {
     };
     const tone = ["green","yellow","red"].includes(zone) ? zone : "";
     const zoneLabel = `<span class="zone ${tone}">${tone ? "● " : ""}${labels[zone] || "—"}</span>`;
-    const head = `${icon("flash-outline")}<strong class="grow">${escapeText(cfg.title || "Load Manager")}</strong>
+    const head = `${icon("flash-outline")}<strong class="grow">${escapeText(cfg.title || "loadManager")}</strong>
       ${zoneLabel}`;
     const phases = progress(data,t,w);
     const known = valid(data.managed_loads);
@@ -535,7 +571,7 @@ class LoadManagerCard extends HTMLElement {
       content = close+this.full(t,w,locale,model);
     }
     const target = popup ? this.popup : this.body;
-    if (popup) this.popup.setAttribute("aria-label",cfg.title || "Load Manager");
+    if (popup) this.popup.setAttribute("aria-label",cfg.title || "loadManager");
     else this.popup.replaceChildren();
     // Preserve disclosure, focus and scroll state across controller ticks.
     if (this.previous !== content || this.target !== target) {
@@ -596,7 +632,7 @@ class LoadManagerEditor extends HTMLElement {
     const behaviors = [["popup","Popup"],["expand",t("Espansione","Expand")],["navigate",t("Navigazione","Navigate")]];
     const list=[...entries.keys()].map(key=>{
       const d=this.h.devices?.[key];
-      return [key,d?.name_by_user || d?.name || "Load Manager"];
+      return [key,d?.name_by_user || d?.name || "loadManager"];
     });
     if (!entries.has(id)) list.unshift(["",t("Seleziona dispositivo","Select device")]);
     const focus=this.shadowRoot.activeElement;
@@ -608,7 +644,7 @@ class LoadManagerEditor extends HTMLElement {
       input[type=checkbox]{accent-color:var(--primary-color);margin-right:8px}
     </style>
     <label>${t("Dispositivo","Device")}<select name="device_id">${options(list,id)}</select></label>
-    <label>${t("Titolo","Title")}<input type="text" name="title" value="${escapeText(cfg.title??"Load Manager")}"></label>
+    <label>${t("Titolo","Title")}<input type="text" name="title" value="${escapeText(cfg.title??"loadManager")}"></label>
     <label>${t("Formato","Layout")}<select name="compact">${options([
       ["full",t("Completo","Full")],["compact",t("Compatto","Compact")],
       ["power",t("Riepilogo potenza","Power summary")]],cfg.compact==="power"?"power":cfg.compact?"compact":"full")}</select></label>
@@ -633,5 +669,5 @@ if (!customElements.get(tag)) {
   customElements.define(tag+"-editor",LoadManagerEditor);
   customElements.define(tag,LoadManagerCard);
   window.customCards ||= [];
-  window.customCards.push({type:tag,name:"Load Manager",preview:true});
+  window.customCards.push({type:tag,name:"loadManager",preview:true});
 }

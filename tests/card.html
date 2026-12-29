@@ -17,7 +17,7 @@ try {
     entities[entity_id]={platform:"loadmanager",translation_key:key,device_id:"demo",entity_id};
     states[entity_id]={entity_id,state,attributes};
   }
-  set("zone","green",{yellow_threshold:3300,red_threshold:3990});
+  set("zone","green",{integration_version:"1.2.3",yellow_threshold:3300,red_threshold:3990});
   set("real_power","2.1",{unit_of_measurement:"kW"});
   set("average_power","2000");
   set("available_margin","1300");
@@ -41,6 +41,17 @@ try {
   const click=key=>el('[data-action="'+key+'"]').click();
   const toggle=key=>el('[data-switch="'+key+'"]').click();
   card.setConfig({});
+  card.hass=hass();
+  check(el(".head strong").textContent==="loadManager" && el("footer").innerText==="loadManager v1.2.3","Title and integration version");
+  check(el(".metrics").innerText.includes("Margine disponibile") && el(".metrics").innerText.includes("Consumo stabilizzato"),"Full labels");
+  click("margin");
+  check(el(".explanation").innerText.includes("3.300 W − 2.000 W = 1.300 W"),"Margin explanation");
+  click("average");
+  check(el(".explanation").innerText.includes("20 secondi"),"Average explanation");
+  card.hass={...hass(),language:"en"};
+  check(el(".explanation").innerText.includes("20 seconds") && el(".metrics").innerText.includes("Available margin"),"Translated help");
+  click("average");
+  check(!el(".explanation") && !calls.length,"Close help without commands");
   card.hass=hass();
   const normalZone = states["sensor.renamed_zone"];
   const normalNotice = el(".notice")?.innerText;
@@ -92,7 +103,12 @@ try {
     check(edges.length===3 && Math.max(...edges)-Math.min(...edges)<1,"Restore column");
     check(card.scrollWidth<=width,"Overflow");
   }
+  states["switch.b"]={state:"on",attributes:{icon:"mdi:kettle"}};
+  card.hass=hass();
   click("loads");
+  check(el('.badge ha-icon[icon="mdi:kettle"]') && el(".badge b").innerText==="1","Load icon and priority");
+  el(".readings summary").click();
+  check(el(".readings").innerText.includes("800 W") && !calls.length,"Read-only estimates");
   check(card.shadowRoot.querySelectorAll(".load").length===3 && el("ha-card").innerText.includes("0 W"),"Load list");
   click("history");
   check(card.shadowRoot.querySelectorAll(".event").length===5,"Five events");
@@ -115,13 +131,14 @@ try {
     check(summary.offsetHeight===90 && summary.scrollWidth<=width,"Power summary size");
     check(summary.innerText.includes("2.100 W") && summary.innerText.includes("1.300 W") &&
       summary.innerText.includes("2.000 W") && summary.innerText.includes("Zona verde"),"Power summary values");
-    check(el(".bar i") && !el("section"),"Power summary layout");
+    check(!el("footer") && el(".bar i") && !el("section"),"Power summary layout");
   }
   click("open");check(el("dialog").open,"Summary popup");click("close");
   card.setConfig({compact:"power",height:115,action:"expand"});
   check(el(".power-summary").offsetHeight===115 && card.getCardSize()===3,"Custom summary height");
   click("open");check(el(".meter")&&!el("dialog").open,"Summary inline");click("close");
   card.setConfig({compact:true});
+  check(!el("footer"),"No compact footer");
   click("open");check(el("dialog").open,"Popup");click("close");
   card.setConfig({compact:true,action:"expand",show_controls:false,show_history:false});
   click("open");check(!el("dialog").open&&!el("[data-action=controls]")&&el(".meter"),"Inline");

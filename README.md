@@ -241,6 +241,11 @@ estimated available power and smoothed power. Use the existing compact layout
 (`compact: true`) for a short status message with intervention details.
 
 The editor and card follow the Home Assistant UI language (Italian or English).
+On the full card, tap **Available margin** or **Smoothed power** for a short
+explanation. Expand **Managed loads** to see each entity icon and its shedding
+priority (1 goes first). Tap a row with a chevron for power readings. The footer
+shows the installed loadManager version reported by the zone sensor.
+
 The card resolves entities from the selected device and their registry keys.
 Renaming a dashboard entity does not require editing YAML. When replacing a
 controlled appliance, update its entity reference in the integration.

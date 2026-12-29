@@ -10,16 +10,19 @@ from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, Sen
 from homeassistant.const import UnitOfPower
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.loader import async_get_integration
 
+from .const import DOMAIN
 from .core import ZONE_YELLOW, ZONE_RED
 from .entity import LoadManagerEntity
 
 
 async def async_setup_entry(hass: HomeAssistant, entry, async_add_entities: AddEntitiesCallback) -> None:
     controller = entry.runtime_data
+    version = (await async_get_integration(hass, DOMAIN)).version
     async_add_entities(
         [
-            ZoneSensor(controller),
+            ZoneSensor(controller, version),
             RealPowerSensor(controller),
             AveragePowerSensor(controller),
             ManagedLoadsSensor(controller),
@@ -39,14 +42,15 @@ class ZoneSensor(LoadManagerEntity, SensorEntity):
 
     _unrecorded_attributes = frozenset({
         "report_age_s", "report_interval_s", "late_reports_pct", "red_timer", "yellow_timer",
-        "pending_command", "pending_commands",
+        "pending_command", "pending_commands", "integration_version",
     })
 
     _attr_icon = "mdi:traffic-light"
     _attr_device_class = SensorDeviceClass.ENUM
     _attr_options = ["off", "startup", "green", "yellow", "red", "power_unavailable"]
 
-    def __init__(self, controller) -> None:
+    def __init__(self, controller, version: str | None = None) -> None:
+        self._integration_version = version
         super().__init__(controller, "zone", "Stato Carico")
 
     @property
@@ -57,6 +61,7 @@ class ZoneSensor(LoadManagerEntity, SensorEntity):
     def extra_state_attributes(self) -> dict:
         sm = self._controller.state_manager
         return {
+            "integration_version": self._integration_version,
             "pending_command": dict(self._controller.pending_command or {}) or None,
             "pending_commands": [dict(cmd) for cmd in self._controller.pending_commands.values()],
             "storage_error": self._controller.storage_error,
