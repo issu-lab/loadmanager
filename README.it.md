@@ -99,6 +99,14 @@ Entità, eventi, card ed editor seguono la lingua di Home Assistant, con inglese
 
 ## Aggiungere una card
 
+Card completa con i carichi gestiti in evidenza. Dati simulati.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/issu-lab/loadmanager/main/assets/full-it-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/issu-lab/loadmanager/main/assets/full-it-light.png">
+  <img src="https://raw.githubusercontent.com/issu-lab/loadmanager/main/assets/full-it-light.png" alt="Card completa con margine disponibile, consumo stabilizzato, priorità dei carichi e versione installata" width="404">
+</picture>
+
 La beta include card ed editor. Dopo l’installazione riavvia Home Assistant e ricarica il browser o l’app. Non occorre aggiungere risorse esterne.
 
 1. Modifica la plancia e scegli **Aggiungi card → loadManager**.

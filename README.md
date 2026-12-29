@@ -231,6 +231,14 @@ persistent shed queue are retained. The stored event history is not rewritten.
 
 ## Adding a dashboard card
 
+Full card with managed loads expanded. Simulated readings.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/issu-lab/loadmanager/main/assets/full-en-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/issu-lab/loadmanager/main/assets/full-en-light.png">
+  <img src="https://raw.githubusercontent.com/issu-lab/loadmanager/main/assets/full-en-light.png" alt="Full card showing available margin, smoothed power, load priorities and installed version" width="404">
+</picture>
+
 The development build bundles the card and editor with the integration. The stable 0.1.0
 download linked below does not include them. Back up your Home Assistant
 configuration and storage before testing an upgrade. Install the beta in

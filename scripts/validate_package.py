@@ -68,7 +68,8 @@ def validate() -> None:
         assert f"]({other})" in document
         assert base + "issu-open-homelab-badge.png" in document
         for theme in ("dark", "light"):
-            assert base + f"compact-{language}-{theme}.png" in document
+            for layout in ("compact", "full"):
+                assert base + f"{layout}-{language}-{theme}.png" in document
         Images().feed(document)
         for url in re.findall(r'(?<!!)\[[^\]]+\]\(([^)]+)\)', document):
             if not re.match(r"\w+://|#|/", url):
