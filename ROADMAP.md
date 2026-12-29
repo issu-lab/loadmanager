@@ -1,12 +1,14 @@
 # loadManager roadmap
 
-## 0.2.0b12 — Supervised acceptance
+## 0.2.0b13 — Supervised acceptance
+
+- [ ] Select, replace and clear an individual load icon in Home Assistant and confirm the fallback on a phone.
 
 - [ ] Verify the installed version, translated margin and consumption labels,
   icon priorities and compact status colors in both themes after a frontend refresh.
 
 - [ ] Back up configuration and persistent storage. Verify the upgrade from
-  0.1.0, 0.2.0b1, 0.2.0b3, 0.2.0b6, 0.2.0b7, 0.2.0b8, 0.2.0b9, 0.2.0b10 and 0.2.0b11, existing identities, recovery procedure and a single card registration
+  0.1.0, 0.2.0b1, 0.2.0b3, 0.2.0b6, 0.2.0b7, 0.2.0b8, 0.2.0b9, 0.2.0b10, 0.2.0b11 and 0.2.0b12, existing identities, recovery procedure and a single card registration
   after reloads and restarts.
 - [ ] Verify steady 15-second reporting without warnings, burst reporting,
   the 20-second weighted average, the 50 W restoration reserve and card deficit, the wait for a new report between disconnections, and irregular

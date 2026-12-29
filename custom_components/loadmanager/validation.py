@@ -1,8 +1,18 @@
 """Configuration bounds and recovery of persisted controller data."""
 
+import re
 from math import isfinite
 
 HVAC_POWER_MODES = ("heat", "cool", "dry", "fan_only", "auto", "heat_cool")
+
+
+def load_icon(value: object) -> str | None:
+    """Ignore malformed display preferences without affecting load control."""
+    if isinstance(value, str):
+        icon = value.strip()
+        if re.fullmatch(r"[a-zA-Z0-9_-]+:[a-zA-Z0-9_-]+", icon):
+            return icon
+    return None
 
 
 def has_estimate(power):

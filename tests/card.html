@@ -107,6 +107,13 @@ try {
   card.hass=hass();
   click("loads");
   check(el('.badge ha-icon[icon="mdi:kettle"]') && el(".badge b").innerText==="1","Load icon and priority");
+  loads[1].icon="mdi:radiator";
+  set("managed_loads","2",{loads});card.hass=hass();
+  check(el('.badge ha-icon[icon="mdi:radiator"]') && !el('.badge ha-icon[icon="mdi:kettle"]'),"Per-load override");
+  check(states["switch.b"].attributes.icon==="mdi:kettle","Entity icon unchanged");
+  delete loads[1].icon;
+  set("managed_loads","2",{loads});card.hass=hass();
+  check(el('.badge ha-icon[icon="mdi:kettle"]') && el('.badge ha-icon[icon="mdi:power-plug"]'),"Icon fallback");
   el(".readings summary").click();
   check(el(".readings").innerText.includes("800 W") && !calls.length,"Read-only estimates");
   check(card.shadowRoot.querySelectorAll(".load").length===3 && el("ha-card").innerText.includes("0 W"),"Load list");

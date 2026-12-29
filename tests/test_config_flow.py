@@ -62,6 +62,36 @@ async def overview(hass, e):
     return await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "devices"})
 
 
+async def test_load_icon_selector_and_clear(hass):
+    states(hass)
+    e = entry(hass)
+    submit = hass.config_entries.options.async_configure
+    original = hass.states.get("switch.heater")
+    previous = None
+    for changes in ({"icon": "mdi:radiator"}, {"icon": "mdi:water-boiler"}, {},
+                    {"icon": "mdi:fan"}, {"icon": ""}):
+        result = await overview(hass, e)
+        fid = result["flow_id"]
+        form = await submit(fid, overview_input(result, action="advanced", advanced_device="switch.heater"))
+        field, selector = next((k, v) for k, v in form["data_schema"].schema.items() if str(k) == "icon")
+        assert selector.selector_type == "icon"
+        assert (field.description or {}).get("suggested_value") == previous
+        values = {"name": "Heater", "entity_id": "switch.heater", "estimated_power": 1000}
+        if not previous:
+            invalid = await submit(fid, {**values, "icon": "bad icon"})
+            assert invalid["errors"] == {"icon": "invalid_icon"}
+        result = await submit(fid, {**values, **changes})
+        assert result["step_id"] == "devices"
+        assert e.options.get("devices", [LOAD])[0].get("icon") == previous
+        await submit(fid, overview_input(result))
+        previous = changes.get("icon") or None
+        saved = e.options["devices"][0]
+        assert saved.get("icon") == previous
+        assert ("icon" in saved) == bool(previous)
+        assert saved["estimated_power"] == 1000 and saved["priority"] == 1
+        assert hass.states.get("switch.heater") is original
+
+
 async def test_options_overview_reorders_and_preserves_settings(hass):
     states(hass)
     other = {**LOAD, "entity_id": "switch.other", "name": "Other", "priority": 9}
@@ -84,10 +114,11 @@ async def test_add_climate_mode_estimates_stays_draft_until_save(hass):
     result = await hass.config_entries.options.async_configure(result["flow_id"], overview_input(result, action="add"))
     result = await hass.config_entries.options.async_configure(result["flow_id"],
         {"name": "Room", "entity_id": "climate.room", "priority": 2,
-         "estimated_power": 900, "power_cool": 1200, "power_dry": 400})
+         "estimated_power": 900, "power_cool": 1200, "power_dry": 400, "icon": "mdi:air-conditioner"})
     assert result["step_id"] == "devices"
     assert "devices" not in e.options
     result = await hass.config_entries.options.async_configure(result["flow_id"], overview_input(result))
+    assert e.options["devices"][1]["icon"] == "mdi:air-conditioner"
     assert e.options["devices"][1]["estimated_power"] == {"heat": 900, "cool": 1200, "dry": 400}
 
 
@@ -493,3 +524,17 @@ async def test_estimate_alert_clears_after_options_reload(hass):
     await hass.async_block_till_done()
     assert e.runtime_data is not old
     assert "estimate" not in e.runtime_data._alerts
+
+
+async def test_selected_icon_survives_reload_and_restores_entity_fallback(hass):
+    states(hass)
+    e = entry(hass)
+    assert await hass.config_entries.async_setup(e.entry_id)
+    for value in ("mdi:radiator", None):
+        old = e.runtime_data
+        devices = [{**LOAD, "icon": value} if value else dict(LOAD)]
+        hass.config_entries.async_update_entry(e, options={"devices": devices})
+        await hass.async_block_till_done()
+        assert e.runtime_data is not old
+        assert e.runtime_data.managed_loads[0]["icon"] == value
+        assert hass.states.get("switch.heater").attributes.get("icon") is None

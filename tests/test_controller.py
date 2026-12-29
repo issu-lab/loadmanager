@@ -373,7 +373,7 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
     async def test_dashboard_snapshot_is_independent_of_control_state(self):
         self.config["devices"][0]["priority"] = 3
         self.config["devices"].extend([
-            dict(entity_id="climate.room", priority=1, estimated_power={"heat": 700}),
+            dict(entity_id="climate.room", priority=1, estimated_power={"heat": 700}, icon="mdi:fan"),
             dict(entity_id="switch.missing", priority=2, enabled=False),
             dict(entity_id="input_boolean.test", priority=4),
         ])
@@ -386,6 +386,7 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
         c.zone = "yellow"
         c.normalized_power = 3600
         rows = c.managed_loads
+        self.assertEqual([r["icon"] for r in rows], ["mdi:fan", None, None, None])
         self.assertEqual([r["priority"] for r in rows], [1, 2, 3, 4])
         self.assertEqual([r["state"] for r in rows], ["on", "unavailable", "on", "unavailable"])
         self.assertFalse(rows[1]["enabled"])

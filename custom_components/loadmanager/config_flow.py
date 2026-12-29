@@ -19,7 +19,7 @@ from homeassistant.const import CONF_NAME
 from homeassistant.data_entry_flow import section
 from homeassistant.helpers import selector
 
-from .validation import HVAC_POWER_MODES, LIMITS, diagnostic_config, has_estimate, invalid_settings, load_entity_id
+from .validation import HVAC_POWER_MODES, LIMITS, diagnostic_config, has_estimate, invalid_settings, load_entity_id, load_icon
 from .const import (
     CONF_CONTRACTED_POWER,
     CONF_DELAY_BETWEEN_SWITCHOFF,
@@ -107,6 +107,7 @@ def _advanced_schema(current):
 DEVICE_SCHEMA = vol.Schema(
     {
         vol.Required(CONF_NAME): str,
+        vol.Optional("icon"): selector.IconSelector(),
         vol.Required("entity_id"): selector.EntitySelector(
             selector.EntitySelectorConfig(domain=["switch", "climate", "input_boolean"])
         ),
@@ -171,6 +172,8 @@ def _device_form(device):
 
 def _device_data(data):
     result = {k: v for k, v in data.items() if not k.startswith("power_")}
+    if icon := load_icon(result.pop("icon", None)):
+        result["icon"] = icon
     # power_sensor is a different field from the per-mode power inputs.
     if data.get("power_sensor"):
         result["power_sensor"] = data["power_sensor"]
@@ -183,6 +186,8 @@ def _device_data(data):
 
 
 def _device_errors(hass, data, devices, editing=None):
+    if data.get("icon", "").strip() and not load_icon(data["icon"]):
+        return {"icon": "invalid_icon"}
     if not data.get("name", "").strip():
         return {"name": "empty_name"}
     if not float(data.get("priority", 1)).is_integer() or not 1 <= data.get("priority", 1) <= MAX_LOADS:
@@ -525,6 +530,9 @@ class loadManagerOptionsFlow(config_entries.OptionsFlow):
                     return await self.async_step_devices()
             else:
                 merged = {**_device_form(existing), **user_input}
+                # Home Assistant omits a cleared optional selector on submit.
+                if "icon" not in user_input:
+                    merged.pop("icon", None)
                 errors = _device_errors(self.hass, merged, devices, editing)
                 if not errors:
                     load = _device_data(merged)

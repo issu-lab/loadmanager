@@ -22,9 +22,13 @@
       },
       "device": {
         "title": "Add load",
+        "data_description": {
+          "icon": "Only used by loadManager cards. Leave blank to use the entity icon."
+        },
         "data": {
           "name": "Name",
           "entity_id": "Command entity",
+          "icon": "Load icon (optional)",
           "priority": "Disconnection order (1 = first)",
           "power_sensor": "Load power sensor (optional)",
           "estimated_power": "Estimated power (W)",
@@ -53,6 +57,7 @@
       "invalid_order": "Enter a whole number from 1 to 100 for disconnection order.",
       "invalid_hysteresis": "Reduce hysteresis to at most 10% of contracted power.",
       "timer_order": "Red delay cannot exceed yellow delay.",
+      "invalid_icon": "Select a valid icon or leave the field blank.",
       "missing_estimate": "Enter a positive estimate or select a power sensor for automatic restoration."
     },
     "abort": {
@@ -908,9 +913,13 @@
       },
       "edit_device": {
         "title": "Load details",
+        "data_description": {
+          "icon": "Only used by loadManager cards. Leave blank to use the entity icon."
+        },
         "data": {
           "name": "Name",
           "entity_id": "Command entity",
+          "icon": "Load icon (optional)",
           "priority": "Disconnection order (1 = first)",
           "power_sensor": "Load power sensor (optional)",
           "estimated_power": "Estimated power (W)",
@@ -971,9 +980,13 @@
       "fix_device": {
         "title": "Correct load",
         "description": "Load {position}. Check the values before saving. To save, enter a positive power estimate or select a power sensor.",
+        "data_description": {
+          "icon": "Only used by loadManager cards. Leave blank to use the entity icon."
+        },
         "data": {
           "name": "Name",
           "entity_id": "Command entity",
+          "icon": "Load icon (optional)",
           "priority": "Disconnection order (1 = first)",
           "power_sensor": "Load power sensor (optional)",
           "estimated_power": "Estimated power (W)",
@@ -1004,6 +1017,7 @@
       "storage_failed": "Save failed. Check state before resuming management.",
       "timer_order": "Red delay cannot exceed yellow delay.",
       "repair_confirm": "Confirm recovery to proceed.",
+      "invalid_icon": "Select a valid icon or leave the field blank.",
       "missing_estimate": "Enter a positive estimate or select a power sensor for automatic restoration."
     },
     "abort": {

@@ -22,9 +22,13 @@
       },
       "device": {
         "title": "Aggiungi carico",
+        "data_description": {
+          "icon": "Solo per le card loadManager. Lascia vuoto per usare l’icona dell’entità."
+        },
         "data": {
           "name": "Nome",
           "entity_id": "Entità comandata",
+          "icon": "Icona del carico (facoltativa)",
           "priority": "Ordine di distacco (1 = primo)",
           "power_sensor": "Sensore di potenza del carico (facoltativo)",
           "estimated_power": "Potenza stimata (W)",
@@ -53,6 +57,7 @@
       "invalid_order": "Inserisci un ordine di distacco intero da 1 a 100.",
       "invalid_hysteresis": "Riduci l’isteresi entro il 10% della potenza contrattuale.",
       "timer_order": "Il timer rosso non può superare quello giallo.",
+      "invalid_icon": "Scegli un’icona valida o lascia il campo vuoto.",
       "missing_estimate": "Inserisci una stima positiva o scegli un sensore di potenza per il ripristino automatico."
     },
     "abort": {
@@ -908,9 +913,13 @@
       },
       "edit_device": {
         "title": "Dettagli del carico",
+        "data_description": {
+          "icon": "Solo per le card loadManager. Lascia vuoto per usare l’icona dell’entità."
+        },
         "data": {
           "name": "Nome",
           "entity_id": "Entità comandata",
+          "icon": "Icona del carico (facoltativa)",
           "priority": "Ordine di distacco (1 = primo)",
           "power_sensor": "Sensore di potenza del carico (facoltativo)",
           "estimated_power": "Potenza stimata (W)",
@@ -971,9 +980,13 @@
       "fix_device": {
         "title": "Correggi carico",
         "description": "Carico {position}. Verifica i dati prima di salvare. Per salvare, indica una potenza stimata positiva o scegli un sensore di potenza.",
+        "data_description": {
+          "icon": "Solo per le card loadManager. Lascia vuoto per usare l’icona dell’entità."
+        },
         "data": {
           "name": "Nome",
           "entity_id": "Entità comandata",
+          "icon": "Icona del carico (facoltativa)",
           "priority": "Ordine di distacco (1 = primo)",
           "power_sensor": "Sensore di potenza del carico (facoltativo)",
           "estimated_power": "Potenza stimata (W)",
@@ -1004,6 +1017,7 @@
       "storage_failed": "Salvataggio fallito. Verifica lo stato prima di riattivare la gestione.",
       "timer_order": "Il timer rosso non può superare quello giallo.",
       "repair_confirm": "Conferma il ripristino per continuare.",
+      "invalid_icon": "Scegli un’icona valida o lascia il campo vuoto.",
       "missing_estimate": "Inserisci una stima positiva o scegli un sensore di potenza per il ripristino automatico."
     },
     "abort": {

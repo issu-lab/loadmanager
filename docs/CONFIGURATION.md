@@ -298,12 +298,17 @@ unique IDs are unchanged; newly created entity IDs follow translated names.
 **Managed loads** (`<entry>_managed_loads`) counts enabled loads. Attributes
 `total`, `on`, `shed` and `unavailable` count configured loads, enabled loads
 reporting on, queued loads and missing feedback respectively. These categories
-can overlap. Example of one item in `loads`:
+can overlap. Each item in `loads` has an optional `icon` override. A null or
+missing value lets the card use the Home Assistant entity icon, then a domain
+fallback. Clearing the icon in the load editor restores this behavior.
+
+Example of one item in `loads`:
 
 ```yaml
 loads:
   - entity_id: switch.water_heater
     name: Water heater
+    icon: mdi:water-boiler
     priority: 1
     enabled: true
     entity_type: switch

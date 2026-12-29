@@ -451,7 +451,7 @@ class LoadManagerCard extends HTMLElement {
     };
     const rows = loads.filter(d => this.open.has("loads") || d.shed_by_loadmanager || phases.has(d.entity_id))
       .map(d => loadRow(d,phases.get(d.entity_id),t,w,this.open.has("loads"),
-        this.h.entities?.[d.entity_id]?.icon || this.h.states[d.entity_id]?.attributes?.icon)).join("");
+        d.icon || this.h.entities?.[d.entity_id]?.icon || this.h.states[d.entity_id]?.attributes?.icon)).join("");
     const mode = e => e?.state === "on" ? t("attiva","on") : e?.state === "off" ? t("disattivata","off") : "—";
     const modes = t("Automatica ","Automatic ")+mode(data.automation)+t(" · Aggressiva "," · Aggressive ")+mode(data.aggressive);
     const events = valid(data.last_event) ? data.last_event.attributes.events || [] : [];

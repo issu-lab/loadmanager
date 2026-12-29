@@ -49,7 +49,7 @@ Nella terza riga il **margine disponibile di 1.210 W** indica quanto manca alla 
 | Voce | Stato |
 |---|---|
 | Versione stabile | [`0.1.0`](https://github.com/issu-lab/loadmanager/releases/tag/v0.1.0) |
-| Versione in sviluppo | `0.2.0b12` · collaudo supervisionato da completare |
+| Versione in sviluppo | `0.2.0b13` · collaudo supervisionato da completare |
 | Home Assistant | Minimo dichiarato e ambiente di test `2026.2.3` |
 | Istanze | Una per installazione Home Assistant |
 | Difficoltà | Intermedia. Servono stime prudenti e prove supervisionate |
@@ -96,6 +96,12 @@ Il ripristino segue l’ordine inverso dei distacchi tra i carichi idonei (LIFO)
 Sono supportati fino a 100 carichi di tipo `switch`, `climate` e `input_boolean`. Il riepilogo mostra nome, ordine e abilitazione. **Il numero 1 viene distaccato per primo.** Spostare un carico rinumera anche quelli esclusi. Salva tutte le modifiche e conferma per applicare la bozza. Chiudendo la finestra perdi le modifiche non salvate. La modifica dei carichi è bloccata durante un distacco o con comandi pendenti.
 
 Entità, eventi, card ed editor seguono la lingua di Home Assistant, con inglese come lingua predefinita per le lingue diverse dall’italiano. Il sensore dell’ultimo intervento mostra azione, carico, priorità, motivo e ora locale. Il registro conserva 20 interventi e mostra inizialmente gli ultimi cinque. La card aggiorna i timer attivi ogni secondo. A zero mostra **Verifica in corso…** finché il gestore comunica lo stato successivo. A riposo i due sensori indicano 0 s.
+
+### Personalizzare l’icona di un carico
+
+Dalla beta `0.2.0b13`, apri **Configura → Carichi gestiti**. Seleziona un carico e scegli **Impostazioni avanzate del carico selezionato**. Nel campo **Icona del carico** cerca ad esempio `mdi:water-boiler` per uno scaldabagno collegato a una presa. Conferma il dettaglio, poi scegli **Salva tutte le modifiche**.
+
+La scelta vale per tutte le card loadManager che mostrano quel carico. Il numero di priorità rimane visibile. Per tornare all’icona dell’entità, svuota il campo e salva. Se l’entità non ha un’icona, la card usa un simbolo generico. Le altre plance e l’entità originale restano invariate.
 
 ## Aggiungere una card
 

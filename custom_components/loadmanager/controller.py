@@ -32,7 +32,7 @@ from homeassistant.helpers.storage import Store
 
 from .restoration import restoration_progress
 from .measurements import RunningPeak, cadence
-from .validation import load_entity_id, has_estimate, diagnostic_config, invalid_settings, recover, settings_warnings, hysteresis
+from .validation import load_icon, load_entity_id, has_estimate, diagnostic_config, invalid_settings, recover, settings_warnings, hysteresis
 from .const import DEFAULT_SUSPENSION_MINUTES, STORAGE_KEY, STORAGE_VERSION
 from .core import (
     CLIMATE_OFF,
@@ -1060,6 +1060,7 @@ class LoadManagerController:
                 observed = measured
             result.append({
                 "entity_id": key, "name": device.name, "priority": device.priority,
+                "icon": device.icon,
                 "suspended_seconds": max(0, math.ceil(self.suspended.get(key, 0) - time.time())),
                 "enabled": device.enabled, "entity_type": device.entity_type,
                 "restore_block": self.restore_block(key) if key in queued else None,
@@ -1097,6 +1098,7 @@ def _device_from_config(data: dict[str, Any]) -> Device:
         entity_type=str(entity_type),
         priority=int(data.get("priority", 0)),
         power_sensor=data.get("power_sensor"),
+        icon=load_icon(data.get("icon")),
         estimated_power=estimated if isinstance(estimated, dict) else float(estimated or 0),
         enabled=bool(data.get("enabled", True)),
     )

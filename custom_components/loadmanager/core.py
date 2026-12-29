@@ -75,6 +75,7 @@ class Device:
     power_sensor: str | None = None
     estimated_power: float | dict[str, float] = 0.0
     enabled: bool = True
+    icon: str | None = None
 
     def estimated_power_for_mode(self, mode: str | None) -> float:
         """Estimated wattage; climate supports a per-mode mapping with heat fallback."""

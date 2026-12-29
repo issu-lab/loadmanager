@@ -58,12 +58,12 @@ In the third row, **1,210 W** is the margin to yellow. Restoration uses a strict
 | Setup difficulty | 🟡 Intermediate; requires conservative device estimates and supervised testing |
 | Documentation | README and configuration reference |
 | Stable version | `0.1.0` / GitHub tag `v0.1.0` |
-| Development version | `0.2.0b12` · supervised beta testing pending |
+| Development version | `0.2.0b13` · supervised beta testing pending |
 | Home Assistant | Minimum packaged version `2026.2.3`; automated runtime tests on that version |
 | Instances | One per Home Assistant |
 
 > [!WARNING]
-> The card and new sensors in 0.2.0b12 are awaiting supervised field tests.
+> The card and new sensors in 0.2.0b13 are awaiting supervised field tests.
 > Validate your own installation and device feedback before relying on automation. It can switch real loads and is not certified electrical
 > protection. The master starts **off** on a new installation. Never manage the
 > same loads with both loadManager and the AppDaemon Load Manager.
@@ -228,6 +228,12 @@ Version 0.1.0 retains the beta 3 change to the old descending-priority conventio
 are normalized in ascending numeric order, then renumbered 1..N; review the new
 order before enabling management after upgrading. Unique IDs, settings and the
 persistent shed queue are retained. The stored event history is not rewritten.
+
+### Choosing a load icon
+
+Starting in `0.2.0b13`, open **Configure → Managed loads**, select a load and choose **Advanced settings for selected load**. Use **Load icon** to find a symbol such as `mdi:water-boiler` for a heater connected to a smart plug. Confirm the details, then choose **Save all changes**.
+
+The icon applies to every loadManager card displaying that load. Its priority number stays visible. Clear the field and save to restore the entity icon. If the entity has no icon, the card uses a generic symbol. The original entity and other cards stay unchanged.
 
 ## Adding a dashboard card
 
