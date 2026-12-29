@@ -47,6 +47,20 @@ ha-icon{color:var(--accent);--mdc-icon-size:20px;flex:none}
 .yellow{color:color-mix(in srgb,var(--warn) 65%,var(--primary-text-color))}
 .meter{padding:0 0 14px}.watts{font-size:38px;line-height:1.2;font-weight:600;letter-spacing:-1px}
 .bar{margin:12px 0 10px;height:7px;position:relative;border-radius:6px;background:linear-gradient(to right,#64a98a 0 var(--y),#d2a44e var(--y) var(--r),#cf7184 var(--r) 100%)}
+.compact{container-type:inline-size}
+.compact>button{min-height:90px}
+.compact .head{padding:0;min-height:32px;gap:5px}
+.compact .head strong{font-size:15px}
+@container (max-width:310px){.compact .head>ha-icon:first-child{display:none}.compact .zone{font-size:12px}}
+[data-signal="fault"]{--tint:var(--bad)}
+[data-signal="shedding"]{--tint:var(--yellow-color,#edb500)}
+[data-signal="shed"],[data-signal="restoring"]{--tint:var(--orange-color,#f28822)}
+[data-signal="paused"]{--tint:var(--secondary)}
+ha-card[data-signal]{background:color-mix(in srgb,var(--tint) 10%,var(--surface));
+ border-color:color-mix(in srgb,var(--tint) 48%,var(--line));
+ outline:1px solid color-mix(in srgb,var(--tint) 48%,var(--line));outline-offset:-1px}
+.signal{margin-left:auto;display:inline-flex;align-items:center}
+.signal ha-icon{--mdc-icon-size:18px;color:color-mix(in srgb,var(--tint,var(--warn)) 69%,var(--primary-text-color))}
 .power-summary{padding:0;min-height:var(--summary-height);display:grid;align-content:stretch}
 .power-summary button{display:grid;grid-template-rows:auto 6px auto;gap:6px;align-content:space-evenly;justify-content:stretch;padding:5px 13px;touch-action:manipulation;user-select:none;-webkit-touch-callout:none}
 .power-summary .row{flex-wrap:wrap;gap:0 6px}
@@ -95,6 +109,22 @@ dialog{background:var(--surface);color:inherit;border:0;border-radius:16px;paddi
 dialog::backdrop{background:rgb(0 0 0 / 45%)}dialog .close{position:sticky;top:0;background:var(--surface);z-index:1}
 `;
 
+// Only confirmed faults override a normal startup or a command awaiting feedback.
+function compactSignal(data, zone, queued, pending, fault, t) {
+  if (fault) return ["fault","alert-outline",t("Anomalia","Warning")];
+  if (zone === "off") return ["paused","pause",t("Gestione disattivata","Automation disabled")];
+  if (pending.some(cmd=>cmd.target==="off") ||
+      (["yellow","red"].includes(zone) && data.disconnection_countdown.attributes.entity_id))
+    return ["shedding","flash-outline",t("Possibile distacco","Possible disconnection")];
+  const status = data.restoration_status.state;
+  if (queued.length || pending.some(cmd=>cmd.target==="on")) {
+    if (["checking","waiting_power","countdown","suspended","pending_command"].includes(status))
+      return ["restoring","timer-sand",t("Ripristino in attesa","Waiting to restore")];
+    return ["shed","flash-outline",t("Carico distaccato","Load shed")];
+  }
+  return [];
+}
+
 function summaryHeight(height) {
   return Number.isFinite(height) ? Math.min(200, Math.max(80, Math.round(height))) : 90;
 }
@@ -114,9 +144,9 @@ function meter(data, t, w, summary = null, help = null) {
       `<button data-action="${key}" aria-expanded="${help===key}">${content}</button>`;
   };
   const metrics = `<div class="metrics">
-    ${metric("margin",summary ? t("Stima disponibile","Est. available") : t("Margine disponibile","Available margin"),
+    ${metric("margin",t("Margine disponibile","Available margin"),
       overload ? t("Sovraccarico","Overload") : w(margin),overload || margin < 0 ? "negative" : margin > 0 ? "positive" : "")}
-    ${metric("average",t(summary ? "Potenza stabilizzata" : "Consumo stabilizzato","Smoothed power"),w(avg),avg > y ? "yellow" : "")}
+    ${metric("average",t("Consumo stabilizzato","Smoothed power"),w(avg),avg > y ? "yellow" : "")}
   </div>`;
   const explanation = help === "margin" ?
     t("È la distanza dalla soglia gialla attiva. Per il ripristino si usa un limite diverso.",
@@ -125,7 +155,7 @@ function meter(data, t, w, summary = null, help = null) {
     help === "average" ? t("È il consumo medio degli ultimi 20 secondi. Ogni lettura pesa in base alla sua durata, così i picchi brevi incidono meno.",
       "Average power over the last 20 seconds. Each reading is weighted by its duration, so brief spikes have less impact.") : "";
   if (summary) {
-    return `<ha-card class="power-summary" style="--summary-height:${summaryHeight(summary.height)}px">
+    return `<ha-card class="power-summary"${summary.signal} style="--summary-height:${summaryHeight(summary.height)}px">
       <button data-action="open">
         <span class="row"><strong class="value">${w(p)}</strong>${summary.zone}</span>
         ${bar || '<span></span>'}${metrics}
@@ -465,7 +495,7 @@ class LoadManagerCard extends HTMLElement {
       clearTimeout(this.clockTimer);
       this.target = null;
       this.previous = null;
-      this.body.innerHTML = `<ha-card><div class="head">${t("loadManager non disponibile","loadManager unavailable")}</div></ha-card>`;
+      this.body.innerHTML = `<ha-card${cfg.compact ? ' data-signal="fault"' : ""}><div class="head">${cfg.compact ? icon("alert-outline") : ""}${t("loadManager non disponibile","loadManager unavailable")}</div></ha-card>`;
       return;
     }
     const num = new Intl.NumberFormat(locale,{maximumFractionDigits:0,useGrouping:"always"});
@@ -479,8 +509,7 @@ class LoadManagerCard extends HTMLElement {
     };
     const tone = ["green","yellow","red"].includes(zone) ? zone : "";
     const zoneLabel = `<span class="zone ${tone}">${tone ? "● " : ""}${labels[zone] || "—"}</span>`;
-    const head = `${icon("flash-outline")}<strong class="grow">${escapeText(cfg.title || "loadManager")}</strong>
-      ${zoneLabel}`;
+    const heading = `${icon("flash-outline")}<strong class="grow">${escapeText(cfg.title || "loadManager")}</strong>`;
     const phases = progress(data,t,w);
     const known = valid(data.managed_loads);
     const loads = known ? data.managed_loads.attributes.loads || [] : [];
@@ -511,7 +540,9 @@ class LoadManagerCard extends HTMLElement {
     if (attr.settings_warnings?.length) warnings.push(t("Verifica impostazioni · ","Check settings · ")+escapeText(attr.settings_warnings.join(", ")));
     if (zone !== "off" && !attr.power_error && attr.irregular_reports)
       warnings.push(t("Aggiornamenti irregolari · ","Irregular updates · ")+num.format(attr.late_reports_pct)+t("% in ritardo","% late"));
-    for (const pending of attr.pending_commands || (attr.pending_command ? [attr.pending_command] : [])) {
+    const commands = attr.pending_commands || (attr.pending_command ? [attr.pending_command] : []);
+    const diagnostic = warnings.length > 0;
+    for (const pending of commands) {
       const device = loads.find(d=>d.entity_id===pending.entity_id);
       const status = pending.uncertain ? t("Verifica manuale necessaria","Manual check required") :
         pending.warned ? t("Nessuna conferma dopo 30 s","No confirmation after 30 s") :
@@ -533,15 +564,20 @@ class LoadManagerCard extends HTMLElement {
         text:t("Ripristino automatico sospeso","Automatic restoration suspended")+" · "+countdown(data.managed_loads,load.suspended_seconds)
       });
     }
+    const staleFirst = !warnings.length && attr.power_status === "stale" && zone !== "off";
     if (zone !== "off" && attr.power_status === "startup") warnings.push(t("In attesa del sensore di potenza","Waiting for power sensor"));
     else if (zone !== "off" && attr.power_status === "stale") warnings.push(t("Ultima lettura della potenza · ","Last power report · ")+num.format(attr.report_age_s)+t(" s fa · Interventi sospesi"," s ago · Actions paused"));
     else if (zone === "power_unavailable") warnings.push(t("Potenza non disponibile · Interventi sospesi","Power unavailable · Actions paused"));
     else if (zone === "off") warnings.push(t("Distacco e ripristino sospesi","Shedding and restoration paused"));
     else if (zone === "startup") warnings.push(t("Stabilizzazione in corso","Stabilization in progress"));
-    if (!known || !valid(data.automation) || !valid(data.restoration_status) || !valid(data.disconnection_countdown))
+    const incomplete = !known || !valid(data.automation) || !valid(data.restoration_status) || !valid(data.disconnection_countdown);
+    if (incomplete)
       warnings.push(t("Alcuni dati di gestione non sono disponibili","Some management data is unavailable"));
     if (this.failed) warnings.push(t("Cambio di stato non confermato","State change not confirmed"));
     if (this.pending) warnings.push(t("In attesa di conferma","Awaiting confirmation"));
+    const fault = diagnostic || incomplete || this.failed || zone === "power_unavailable" ||
+      attr.power_status === "stale" || (attr.power_error && attr.power_status !== "startup") ||
+      commands.some(cmd=>cmd.warned || cmd.uncertain) || data.restoration_status?.state === "load_unavailable";
     const actions = [];
     for (const [key,phase] of phases) {
       const load = loads.find(d=>d.entity_id===key);
@@ -552,18 +588,22 @@ class LoadManagerCard extends HTMLElement {
     const hiddenQueue = queued.filter(d=>!phases.has(d.entity_id));
     if (cfg.show_loads === false && hiddenQueue.length)
       warnings.push(t("Carichi in coda · ","Queued loads · ")+hiddenQueue.map(d=>escapeText(d.name)).join(", "));
-    const model = {head,warning:warnings.join("<br>"),loads,phases,summary};
+    const model = {head:heading+zoneLabel,warning:warnings.join("<br>"),loads,phases,summary};
     const compact = cfg.compact && !this.expanded;
     const popup = cfg.compact && this.expanded && this.openBehavior !== "expand";
     let content;
+    const [kind, glyph, hint] = compact ? compactSignal(data,zone,queued,commands,fault,t) : [];
+    const signal = kind ? ` data-signal="${kind}"` : "";
+    const marker = glyph ? `<span class="signal" role="img" aria-label="${hint}" title="${hint}">${icon(glyph)}</span>` : "";
     if (compact && cfg.compact === "power") {
-      content = meter(data,t,w,{height:cfg.height,zone:warnings.length ? "⚠ "+zoneLabel : zoneLabel,error:this.pathError});
+      content = meter(data,t,w,{height:cfg.height,signal,zone:(marker || (warnings.length ? "⚠ " : ""))+zoneLabel,error:this.pathError});
     } else if (compact) {
       const margin = watts(data.available_margin);
-      const info = warnings[0] || actions[0] || (queued.length ? t("In coda · ","Queued · ")+queued.length :
+      const info = staleFirst ? t("Lettura scaduta · Interventi sospesi","Stale reading · Actions paused") :
+        warnings[0] || actions[0] || (queued.length ? t("In coda · ","Queued · ")+queued.length :
         w(watts(data.real_power))+" · "+(zone === "red" && margin > 0 ?
-          '<span class="negative">'+t("Sovraccarico","Overload")+'</span>' : t("Stima disponibile ","Est. available ")+w(margin)));
-      content = `<ha-card><button data-action="open"><span class="grow"><span class="row head">${head}</span>
+          '<span class="negative">'+t("Sovraccarico","Overload")+'</span>' : t("Margine disponibile ","Available margin ")+w(margin)));
+      content = `<ha-card class="compact"${signal}><button data-action="open"><span class="grow"><span class="row head">${heading}${marker}${zoneLabel}</span>
         <small>${this.pathError ? t("Verifica il percorso della vista","Check the view path") : info}</small></span>${icon("chevron-right")}</button></ha-card>`;
     } else {
       const close = this.expanded ? `<button class="link close" data-action="close">${icon(popup?"close":"chevron-up")}

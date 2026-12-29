@@ -86,7 +86,7 @@ try {
     el("ha-card").innerText.includes("Oven · In attesa") &&
     el("ha-card").innerText.includes("Salvataggio fallito"),"Pending and storage warnings");
   card.setConfig({compact:"power"});
-  check(el(".power-summary").innerText.includes("⚠"),"Compact warning");
+  check(el('.power-summary[data-signal="fault"] .signal ha-icon[icon="mdi:alert-outline"]'),"Compact warning");
   card.setConfig({});
   states["sensor.renamed_zone"]=normalZone;
   delete loads[0].suspended_seconds;
@@ -229,6 +229,45 @@ try {
   set("zone","green",{yellow_threshold:3300,red_threshold:3990});
   card.setConfig({});card.hass=hass();
   set("zone","power_unavailable");set("real_power","unknown");card.hass={...hass(),language:"en"};
+  const beforeSignals = {...states};
+  for (const compact of [true,"power"]) {
+    card.setConfig({compact});
+    const signal = (expected,zone="green",attributes={})=>{
+      set("zone",zone,{...normalZone.attributes,...attributes});
+      card.hass=hass();
+      check(el("ha-card").dataset.signal===expected,"Signal "+compact+" "+expected);
+      if (expected) check(el(".signal")?.getAttribute("aria-label"),"Signal label");
+    };
+    set("real_power","1800");
+    set("disconnection_countdown","0");
+    set("restoration_status","idle");
+    set("managed_loads","1",{loads:[loads[1]]});
+    signal(undefined);
+    check(el("ha-card").innerText.includes("Margine disponibile"),"Consistent margin label");
+    if (compact==="power") check(el(".metrics").innerText.includes("Consumo stabilizzato"),"Consistent average label");
+    signal(undefined,"green",{slow_reports:true});
+    signal(undefined,"startup",{power_status:"startup",power_error:true});
+    set("managed_loads","2",{loads});
+    signal("shed");
+    set("restoration_status","waiting_power",{entity_id:"switch.a"});
+    signal("restoring");
+    set("disconnection_countdown","12",{entity_id:"switch.b"});
+    signal("shedding","yellow");
+    signal("fault","red",{no_shedding_candidate:true});
+    signal("fault","power_unavailable",{power_status:"stale"});
+    signal("fault","green",{storage_error:true});
+    signal("fault","green",{pending_commands:[{target:"off",warned:true,entity_id:"switch.b"}]});
+    set("automation","off");
+    signal("paused");
+    signal("fault","green",{storage_locked:true});
+    set("automation","on");
+    set("managed_loads","1",{loads:[loads[1]]});
+    set("restoration_status","idle");
+    signal(undefined);
+  }
+  card.setConfig({});
+  Object.assign(states,beforeSignals);card.hass={...hass(),language:"en"};
+  check(!el("[data-signal]"),"No tint on full card");
   document.body.dataset.result="pass";
 } catch(error) {
   document.body.dataset.result=error.stack;
