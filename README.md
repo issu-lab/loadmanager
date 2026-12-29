@@ -12,6 +12,8 @@
 [![Marketplace](https://img.shields.io/badge/Home%20Assistant-Marketplace-41BDF5?style=flat-square&logo=homeassistant&logoColor=white)](#installation-with-marketplace)
 [![License](https://img.shields.io/badge/license-MIT-F800FF?style=flat-square)](LICENSE)
 
+**English** · [Italiano](README.it.md)
+
 **Native Home Assistant integration for automatic electrical load shedding and restoration.**
 
 </div>
@@ -21,6 +23,30 @@ by priority during sustained overload and restores them when sufficient power
 is available. It runs inside Home Assistant, without AppDaemon, MQTT or external
 runtime packages. Configuration and diagnostics use native Home Assistant flows
 and entities.
+
+[Installation](#installation-with-marketplace) · [Dashboard cards](#dashboard-cards) · [Configuration](docs/CONFIGURATION.md) · [Troubleshooting](#design-choices-that-affect-your-loads-in-the-020-beta)
+
+## Dashboard cards
+
+The development build includes a full card and two compact layouts. These examples use simulated readings. The stable `0.1.0` release predates the cards.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/issu-lab/loadmanager/main/assets/compact-en-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/issu-lab/loadmanager/main/assets/compact-en-light.png">
+  <img src="https://raw.githubusercontent.com/issu-lab/loadmanager/main/assets/compact-en-light.png" alt="Compact and Power summary cards in normal operation, before shedding, waiting for restoration and during overload" width="816">
+</picture>
+
+The dot shows the **power zone**. The background and icon show **what loadManager is doing**. Both compact layouts use a 10% tint and a thin border when attention is needed.
+
+| Card | Meaning |
+|---|---|
+| Default | Normal operation |
+| Yellow · lightning | A load may be shed or a switch-off command is awaiting feedback |
+| Orange · lightning or hourglass | A load was shed or is waiting to restart |
+| Red · warning | No load can be shed during an overload, or a sensor, command or integration needs attention |
+| Grey · pause | Automatic management is off |
+
+In the third row, **1,210 W** is the margin to yellow. Restoration uses a stricter limit. With a 3,000 W contract and 1,947 W already in use, the 50 W reserve leaves 1,003 W for a 1,303 W heater. It still needs **300 W**. Tap the card to inspect the reason with the default popup action.
 
 ## Project Status
 
@@ -144,7 +170,7 @@ loadManager never retries an unresolved command.
 After 30 seconds it warns in Home Assistant and through the configured
 notification target. Failed storage writes pause automatic actions.
 
-**Upgrading to 0.2.0b11** — Check existing loads for missing estimates.
+**After upgrading from 0.1.0 or a beta**, verify the total power sensor, contracted power, thresholds, timers, shedding order and load estimates before relying on automatic management. Check the two switches and any existing restoration queue even if the upgrade completed without errors.
 The card flags loads with neither a sensor nor a positive estimate.
 The diagnostic download omits device names, entity IDs, timestamps and
 event history. Review remaining power readings and settings before sharing.
@@ -203,15 +229,15 @@ are normalized in ascending numeric order, then renumbered 1..N; review the new
 order before enabling management after upgrading. Unique IDs, settings and the
 persistent shed queue are retained. The stored event history is not rewritten.
 
-## Optional dashboard card in 0.2.0b11
+## Adding a dashboard card
 
-The beta bundles the card and editor with the integration. The stable 0.1.0
+The development build bundles the card and editor with the integration. The stable 0.1.0
 download linked below does not include them. Back up your Home Assistant
 configuration and storage before testing an upgrade. Install the beta in
 `custom_components/loadmanager/`, restart Home Assistant and refresh the browser
 or companion app. No separate frontend installation or resource entry is required.
 
-1. Open a dashboard in edit mode and choose **Add card → Load Manager**.
+1. Open a dashboard in edit mode and choose **Add card → loadManager**.
 2. Select the loadManager device. A single device is detected automatically.
 3. Choose a title and layout. The full card lets you hide loads, controls and
    history independently. The compact card opens a popup by default. Choose
@@ -237,7 +263,7 @@ hold_action: popup
 ```
 
 The power summary displays instantaneous consumption, zone, the power bar,
-estimated available power and smoothed power. Use the existing compact layout
+available margin and smoothed power. Use the existing compact layout
 (`compact: true`) for a short status message with intervention details.
 
 The editor and card follow the Home Assistant UI language (Italian or English).

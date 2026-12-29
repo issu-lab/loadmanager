@@ -34,7 +34,6 @@
 ## Stable 0.2.0
 
 - [ ] Resolve beta findings and confirm acceptance before release.
-- [ ] Add the Italian README and cross-link it with the English README.
 - [ ] Capture sanitized screenshots of the final card in normal operation,
   overload, restoration and compact layout.
 - [ ] Verify the public repository and actual releases before any social post.

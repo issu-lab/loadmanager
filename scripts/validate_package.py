@@ -62,10 +62,17 @@ def validate() -> None:
                 url = attrs.get(key, "")
                 if url.startswith(base):
                     assert (ROOT / "assets" / url.removeprefix(base)).is_file()
-    Images().feed(text)
-    for url in re.findall(r'(?<!!)\[[^\]]+\]\(([^)]+)\)', text):
-        if not re.match(r"\w+://|#|/", url):
-            assert (ROOT / url.split("#")[0]).is_file(), url
+    for filename, language, other in (("README.md", "en", "README.it.md"),
+                                      ("README.it.md", "it", "README.md")):
+        document = (ROOT / filename).read_text()
+        assert f"]({other})" in document
+        assert base + "issu-open-homelab-badge.png" in document
+        for theme in ("dark", "light"):
+            assert base + f"compact-{language}-{theme}.png" in document
+        Images().feed(document)
+        for url in re.findall(r'(?<!!)\[[^\]]+\]\(([^)]+)\)', document):
+            if not re.match(r"\w+://|#|/", url):
+                assert (ROOT / url.split("#")[0]).is_file(), url
     # Build twice to check that the distributable is stable and has no extras.
     from scripts.build_release import build
     with tempfile.TemporaryDirectory() as tmp:
