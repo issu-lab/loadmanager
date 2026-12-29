@@ -49,7 +49,7 @@ Nella terza riga il **margine disponibile di 1.210 W** indica quanto manca alla 
 | Voce | Stato |
 |---|---|
 | Versione stabile | [`0.1.0`](https://github.com/issu-lab/loadmanager/releases/tag/v0.1.0) |
-| Versione in sviluppo | `0.2.0b11` · collaudo supervisionato da completare |
+| Versione in sviluppo | `0.2.0b12` · collaudo supervisionato da completare |
 | Home Assistant | Minimo dichiarato e ambiente di test `2026.2.3` |
 | Istanze | Una per installazione Home Assistant |
 | Difficoltà | Intermedia. Servono stime prudenti e prove supervisionate |

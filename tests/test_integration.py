@@ -364,7 +364,7 @@ async def test_frontend_module_survives_entry_reload(hass, monkeypatch):
     resource, = http.async_register_static_paths.await_args.args[0]
     assert Path(resource.path).name == "loadmanager-card.js"
     assert Path(resource.path).is_file()
-    assert resource.url_path == "/loadmanager/loadmanager-card-0.2.0b11.js"
+    assert resource.url_path == "/loadmanager/loadmanager-card-0.2.0b12.js"
     assert manager.urls == {resource.url_path}
 
 
@@ -563,7 +563,7 @@ async def test_listener_lifetime_on_rename_disable_and_unload(hass):
     c = entry.runtime_data
     registry = er.async_get(hass)
     zone_id = registry.async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_zone")
-    assert hass.states.get(zone_id).attributes["integration_version"] == "0.2.0b11"
+    assert hass.states.get(zone_id).attributes["integration_version"] == "0.2.0b12"
     initial = len(c._update_listeners)
     for domain, key in (("sensor", "zone"), ("event", "events")):
         entity = registry.async_get_entity_id(domain, DOMAIN, f"{entry.entry_id}_{key}")

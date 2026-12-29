@@ -1,9 +1,12 @@
 # loadManager roadmap
 
-## 0.2.0b11 — Supervised acceptance
+## 0.2.0b12 — Supervised acceptance
+
+- [ ] Verify the installed version, translated margin and consumption labels,
+  icon priorities and compact status colors in both themes after a frontend refresh.
 
 - [ ] Back up configuration and persistent storage. Verify the upgrade from
-  0.1.0, 0.2.0b1, 0.2.0b3, 0.2.0b6, 0.2.0b7, 0.2.0b8, 0.2.0b9 and 0.2.0b10, existing identities, recovery procedure and a single card registration
+  0.1.0, 0.2.0b1, 0.2.0b3, 0.2.0b6, 0.2.0b7, 0.2.0b8, 0.2.0b9, 0.2.0b10 and 0.2.0b11, existing identities, recovery procedure and a single card registration
   after reloads and restarts.
 - [ ] Verify steady 15-second reporting without warnings, burst reporting,
   the 20-second weighted average, the 50 W restoration reserve and card deficit, the wait for a new report between disconnections, and irregular
@@ -31,7 +34,7 @@
   listener cleanup after renaming entities and warnings on older unestimated loads.
 - [ ] Verify the log, the latest five records and the full 20-event history.
 
-## Stable 0.2.0
+## Stable 1.0.0
 
 - [ ] Resolve beta findings and confirm acceptance before release.
 - [ ] Capture sanitized screenshots of the final card in normal operation,
